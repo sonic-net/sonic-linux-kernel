@@ -21,7 +21,7 @@ stages:
   - template: .azure-pipelines/build-template.yml
     parameters:
       arch: amd64
-      pool: sonicso1ES-amd64
+      pool: sonicso1ES-amd64-submod
       old_artifact_name: sonic-linux-kernel
       artifact_name: sonic-linux-kernel.amd64
       old_linux_deb_pattern: linux-image-*-unsigned_*deb
@@ -30,7 +30,7 @@ stages:
   - template: .azure-pipelines/build-template.yml
     parameters:
       arch: amd64
-      pool: sonicso1ES-amd64
+      pool: sonicso1ES-amd64-submod
       old_artifact_name: sonic-linux-kernel
       artifact_name: sonic-linux-kernel.amd64.secure
       old_linux_deb_pattern: linux-image-*-unsigned_*deb
