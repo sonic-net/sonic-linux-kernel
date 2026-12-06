@@ -1,6 +1,7 @@
 name: Bazel kernel
 
 on:
+  workflow_call:
   pull_request:
   push:
     branches: [master]
