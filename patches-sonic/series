@@ -160,6 +160,9 @@ driver-i2c-smbus-add-disable_spd-module-parameter.patch
 8015-hwmon-pmbus-mp2975-Get-vout-fault-limits-dynamically.patch
 ###-> mellanox_hw_mgmt-end
 
+# Serial core fixes for 6.12 kernel
+0001-serial-core-retry-TX-after-runtime-resume.patch
+
 # Cisco patches for 5.10 kernel
 cisco-mtd-part.patch
 cisco-mdio-mux-support-acpi.patch
