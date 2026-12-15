@@ -1,0 +1,9 @@
+{
+  "sonic-linux-kernel": {
+    "repository": "sonic-net/sonic-linux-kernel",
+    "branch": "master",
+    "workflow": ".github/workflows/bazel.yml",
+    "adapter": "kernel",
+    "architectures": ["amd64", "arm64"]
+  }
+}
