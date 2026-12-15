@@ -50,10 +50,22 @@ def latest_successful_run(config):
 
 def pending_prs(module):
     prs = json.loads(run("gh", "pr", "list", "--repo", REGISTRY, "--state", "open",
-                         "--limit", "1000", "--json", "url,files"))
+                         "--limit", "1000", "--json", "number,url,changedFiles"))
     require(len(prs) < 1000, "Too many open registry PRs to check safely")
-    return [pr["url"] for pr in prs if any(
-        item["path"].startswith("modules/" + module + "/") for item in pr["files"])]
+    pending = []
+    for pr in prs:
+        output = run(
+            "gh", "api", f"repos/{REGISTRY}/pulls/{pr['number']}/files?per_page=100",
+            "--paginate", "--jq", ".[] | @json",
+        )
+        files = [json.loads(line) for line in output.splitlines()]
+        require(len(files) == pr["changedFiles"]
+                and len({item["filename"] for item in files}) == len(files),
+                f"Incomplete file listing for registry PR {pr['url']}; refusing to publish")
+        if any(item.get(field, "").startswith("modules/" + module + "/")
+               for item in files for field in ("filename", "previous_filename")):
+            pending.append(pr["url"])
+    return pending
 
 
 def publication_body(registry, module, version, repository, commit, run_id, planner_command):
@@ -123,8 +135,8 @@ def propose(registry, module, repository, commit, run_id, fork, name, email, dry
     existing = git(registry, "ls-remote", remote, "refs/heads/" + branch)
     if existing:
         git(registry, "fetch", "--quiet", remote, "refs/heads/" + branch)
-        require(git(registry, "rev-parse", "FETCH_HEAD:modules/" + module)
-                == git(registry, "rev-parse", "HEAD:modules/" + module),
+        require(git(registry, "rev-parse", "FETCH_HEAD^{tree}")
+                == git(registry, "rev-parse", head + "^{tree}"),
                 "Bot branch has different contents; refusing to overwrite it")
     else:
         git(registry, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",

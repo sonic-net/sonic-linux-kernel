@@ -184,6 +184,7 @@ class PublisherTest(RegistryFixture):
             "event": "push", "status": "completed", "conclusion": "success",
         }
         self.prs = []
+        self.pr_files = {}
         self.calls = []
         self.downloads = []
         self.comparison = "ahead"
@@ -193,6 +194,11 @@ class PublisherTest(RegistryFixture):
         if args[:2] == ("gh", "api"):
             if "/compare/" in args[2]:
                 return json.dumps({"status": self.comparison})
+            if "/pulls/" in args[2] and "/files?" in args[2]:
+                self.assertIn("--paginate", args)
+                self.assertEqual(args[args.index("--jq") + 1], ".[] | @json")
+                number = int(args[2].split("/pulls/")[1].split("/")[0])
+                return "\n".join(json.dumps(item) for page in self.pr_files[number] for item in page)
             return json.dumps(self.run_result)
         if args[:3] == ("gh", "pr", "list"):
             return json.dumps(self.prs)
@@ -266,12 +272,50 @@ class PublisherTest(RegistryFixture):
                     publisher.configuration(module, repository)
 
     def test_open_module_pr_defers_without_downloading_or_pushing(self):
-        self.prs = [{"url": "https://github.com/sonic-net/sonic-bazel-registry/pull/12",
-                     "files": [{"path": "modules/sonic-linux-kernel/metadata.json"}]}]
+        self.prs = [{"number": 12, "changedFiles": 1,
+                     "url": "https://github.com/sonic-net/sonic-bazel-registry/pull/12"}]
+        self.pr_files[12] = [[{"filename": "modules/sonic-linux-kernel/metadata.json"}]]
         self.propose()
         self.assertFalse(self.downloads)
         self.assertEqual(common.git(self.registry, "rev-parse", "HEAD"), self.base)
         self.assertFalse(self.remote_refs())
+
+    def test_module_conflict_beyond_first_page_including_renames_defers_publication(self):
+        self.prs = [{"number": 12, "changedFiles": 101,
+                     "url": "https://github.com/sonic-net/sonic-bazel-registry/pull/12"}]
+        first_page = [{"filename": f"modules/another-module/file-{index}"} for index in range(100)]
+        for conflict in (
+            {"filename": "modules/sonic-linux-kernel/metadata.json"},
+            {"filename": "modules/another-module/moved.json",
+             "previous_filename": "modules/sonic-linux-kernel/metadata.json"},
+        ):
+            with self.subTest(conflict=conflict):
+                self.pr_files[12] = [first_page, [conflict]]
+                self.propose()
+                self.assertFalse(self.downloads)
+                self.assertFalse(self.remote_refs())
+                self.assertFalse(any(call[:3] == ("gh", "pr", "create") for call in self.calls))
+
+    def test_incomplete_or_duplicate_pr_file_listing_blocks_publication(self):
+        self.prs = [{"number": 12, "changedFiles": 101,
+                     "url": "https://github.com/sonic-net/sonic-bazel-registry/pull/12"}]
+        first_page = [{"filename": f"modules/another-module/file-{index}"} for index in range(100)]
+        for pages in ([first_page], [first_page, [first_page[0]]]):
+            with self.subTest(page_lengths=[len(page) for page in pages]):
+                self.pr_files[12] = pages
+                with self.assertRaisesRegex(ValueError, "Incomplete file listing"):
+                    self.propose()
+                self.assertFalse(self.downloads)
+                self.assertFalse(self.remote_refs())
+                self.assertFalse(any(call[:3] == ("gh", "pr", "create") for call in self.calls))
+
+    def test_unrelated_open_pr_does_not_block_publication(self):
+        self.prs = [{"number": 12, "changedFiles": 1,
+                     "url": "https://github.com/sonic-net/sonic-bazel-registry/pull/12"}]
+        self.pr_files[12] = [[{"filename": "modules/another-module/metadata.json"}]]
+        self.propose()
+        self.assertTrue(self.remote_refs())
+        self.assertTrue(any(call[:3] == ("gh", "pr", "create") for call in self.calls))
 
     def test_out_of_order_successful_run_cannot_publish_an_older_source(self):
         self.comparison = "behind"
@@ -319,6 +363,23 @@ class PublisherTest(RegistryFixture):
         self.propose()
         self.assertFalse(any("push" in call for call in self.calls))
         self.assertTrue(any(call[:3] == ("gh", "pr", "create") for call in self.calls))
+
+    def test_existing_branch_with_unvalidated_changes_is_not_reused(self):
+        self.propose()
+        planner = self.registry / "ci/registry_ci.py"
+        planner.write_text(planner.read_text() + "\n# Unvalidated remote change\n")
+        common.git(self.registry, "add", ".")
+        common.git(self.registry, "commit", "--quiet", "-m", "unvalidated unrelated change")
+        branch = "refs/heads/bazel-registry-sonic-linux-kernel-" + COMMIT[:12]
+        common.git(self.registry, "push", str(self.fork), "HEAD:" + branch)
+        common.git(self.registry, "reset", "--hard", self.base)
+        self.calls.clear()
+        with self.assertRaisesRegex(ValueError, "different contents"):
+            self.propose()
+        self.assertEqual(common.git(self.registry, "rev-parse", "FETCH_HEAD:modules/sonic-linux-kernel"),
+                         common.git(self.registry, "rev-parse", "HEAD:modules/sonic-linux-kernel"))
+        self.assertFalse(any("push" in call for call in self.calls))
+        self.assertFalse(any(call[:3] == ("gh", "pr", "create") for call in self.calls))
 
     def test_latest_successful_run_can_reconcile_a_deferred_commit(self):
         config, _ = publisher.configuration("sonic-linux-kernel", REPOSITORY)
