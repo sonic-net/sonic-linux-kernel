@@ -2344,6 +2344,8 @@ security/CVE-2026-43421-usb-gadget-u_ether-Fix-NULL-pointer-deref-in-debug-l.pat
 security/CVE-2026-31727-usb-gadget-u_ether-Protect-dev-gadget-access-with-de.patch
 ###-> security-end
 
+pmbus-fix-negative-direct-rounding.patch
+
 #
 #
 ############################################################
