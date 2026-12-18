@@ -144,6 +144,7 @@ driver-i2c-smbus-add-disable_spd-module-parameter.patch
 0070-nvme-pci-try-flr-on-controller-disable-failure.patch
 0072-iio-adc-max1363-Add-ability-to-set-scale-of-the-ADC.patch
 0073-i2c-dev-Fix-duplicate-chardev-registration-during-mo.patch
+0074-platform-mellanox-nvsw-Notify-BMC-on-CPU-power-off-c.patch
 8000-mlxsw-Use-weak-reverse-dependencies-for-firmware-fla.patch
 8002-mlxsw-i2c-SONIC-ISSU-Prevent-transaction-execution-f.patch
 8003-mlxsw-minimal-Downstream-Ignore-error-reading-SPAD-r.patch
@@ -325,11 +326,11 @@ micas-m2-w6950-128oc-dts.patch
 0007-JTAG-Aspeed-Fix-kernel-configuration.patch
 0008-arm64-dts-aspeed-spc6-bmc-ext-phram-env-tpm-i3c-pull.patch
 0009-arm64-dts-aspeed-split-SPC6-BMC-DTS-for-SONiC-and-Op.patch
-0010-net-ftgmac100-hard-reset-mac-for-sgmii.patch
 0011-arm64-dts-aspeed-spc6-bmc-fix-sgmii-phy-names.patch
 0012-usb-ehci-Add-Aspeed-AST2700-support.patch
 0013-watchdog-aspeed-Set-WDT_RESET_MASK1-bit-1-on-AST2700.patch
 0014-i2c-ast2600-fix-NULL-deref-in-the-AST2700-buffer-mo.patch
+0015-watchdog-aspeed-tag-restart-reason-in-WDT-reload-val.patch
 ###-> nvidia_aspeed_bmc-end
 
 # Fixes for CVEs, each named for the CVE it resolves so the SBOM
