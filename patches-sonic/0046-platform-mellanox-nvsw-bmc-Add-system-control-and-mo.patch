@@ -26,6 +26,13 @@ asic_clk_brd_hw_id, and config1 descriptors used the high bit, shifting
 their sysfs values; for example, psu_qty returned 2147483648 instead of
 2 on a two-PSU system. Set .bit to the field's low bit plus one.
 
+The nvsw-host-spc6 shutdown_unlock attribute was backed by bit 5 of the
+GP0 register, which the CPLD does not implement on this platform, so the
+attribute is removed. The asic2_health, asic3_health and asic4_health
+descriptors used .bit = 1 while their masks are GENMASK(3, 2),
+GENMASK(5, 4) and GENMASK(7, 6), so they reported the health of the
+wrong ASIC. Set their .bit to 3, 5 and 7 to match the CPLD register map.
+
 Upstream-Status: Pending
 
 Signed-off-by: Vadim Pasternak <vadimp@nvidia.com>
@@ -37,9 +44,9 @@ Signed-off-by: Vadim Pasternak <vadimp@nvidia.com>
  drivers/platform/mellanox/nvsw-core.c         |  717 ++
  drivers/platform/mellanox/nvsw-host-l1.c      |  735 ++
  drivers/platform/mellanox/nvsw-host-spc5.c    |  943 +++
- drivers/platform/mellanox/nvsw-host-spc6.c    |  912 ++
+ drivers/platform/mellanox/nvsw-host-spc6.c    |  906 ++
  drivers/platform/mellanox/nvsw.h              |  319 +
- 9 files changed, 10977 insertions(+)
+ 9 files changed, 10971 insertions(+)
  create mode 100644 drivers/platform/mellanox/nvsw-bmc-hid162.c
  create mode 100644 drivers/platform/mellanox/nvsw-core.c
  create mode 100644 drivers/platform/mellanox/nvsw-host-l1.c
@@ -9853,7 +9860,7 @@ new file mode 100644
 index 000000000..f995cab6c
 --- /dev/null
 +++ b/drivers/platform/mellanox/nvsw-host-spc6.c
-@@ -0,0 +1,912 @@
+@@ -0,0 +1,906 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Nvidia SPC6 host platform driver
@@ -10147,12 +10154,6 @@ index 000000000..f995cab6c
 +		.mode = 0644,
 +	},
 +	{
-+		.label = "shutdown_unlock",
-+		.reg = NVSW_REG_GP0_OFFSET,
-+		.mask = GENMASK(7, 0) & ~BIT(5),
-+		.mode = 0644,
-+	},
-+	{
 +		.label = "cpu_power_off_ready",
 +		.reg = NVSW_REG_GP0_OFFSET,
 +		.mask = GENMASK(7, 0) & ~BIT(6),
@@ -10358,21 +10359,21 @@ index 000000000..f995cab6c
 +		.label = "asic2_health",
 +		.reg = NVSW_REG_ASIC1_HEALTH_OFFSET,
 +		.mask = NVSW_ASIC2_MASK,
-+		.bit = 1,
++		.bit = 3,
 +		.mode = 0444,
 +	},
 +	{
 +		.label = "asic3_health",
 +		.reg = NVSW_REG_ASIC1_HEALTH_OFFSET,
 +		.mask = NVSW_ASIC3_MASK,
-+		.bit = 1,
++		.bit = 5,
 +		.mode = 0444,
 +	},
 +	{
 +		.label = "asic4_health",
 +		.reg = NVSW_REG_ASIC1_HEALTH_OFFSET,
 +		.mask = NVSW_ASIC4_MASK,
-+		.bit = 1,
++		.bit = 7,
 +		.mode = 0444,
 +	},
 +	{

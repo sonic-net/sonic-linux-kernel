@@ -67,13 +67,18 @@ kconfig changes live in their own layers and are out of scope.
       and reference it from &emmc through mmc-pwrseq, so the card is
       reset to a known state before the faster mode is negotiated.
 
+Also set aspeed,restart-reason-tag on &wdt0 so the aspeed_wdt driver
+tags the restart reason (0015-watchdog-aspeed-tag-restart-reason-in-
+WDT-reload-val.patch). The flag is only set in this SPC6 DTS; other
+AST2700 boards keep the plain 128ms restart.
+
 Signed-off-by: Dvir Zaguri <dzaguri@nvidia.com>
 
 Upstream-Status: Pending [downstream: SPC6 BMC board DTS, not submitted]
 
 ---
- .../boot/dts/aspeed/aspeed-nvidia-spc6-bmc.dts     | 70 +++++++++++++++++++---
- 1 file changed, 70 insertions(+), 2 deletions(-)
+ .../boot/dts/aspeed/aspeed-nvidia-spc6-bmc.dts     | 75 +++++++++++++++++++---
+ 1 file changed, 75 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/aspeed/aspeed-nvidia-spc6-bmc.dts b/arch/arm64/boot/dts/aspeed/aspeed-nvidia-spc6-bmc.dts
 index 81f4bee..1dd843e 100644
@@ -185,12 +190,17 @@ index 81f4bee..1dd843e 100644
  };
  
  /* eSPI Controller - Communication with host CPU */
-@@ -463,5 +530,6 @@
+@@ -463,5 +530,11 @@
  	status = "okay";
  	pinctrl-names = "default";
  	i3c-scl-hz = <12500000>;
 +	internal-pullup = <1>;
  	mctp-controller;
  };
++
++/* Tag the restart reason in the WDT0 reload value, read back as last_restart */
++&wdt0 {
++	aspeed,restart-reason-tag;
++};
 -- 
 2.34.1
