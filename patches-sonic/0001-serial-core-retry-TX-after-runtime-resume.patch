@@ -1,0 +1,194 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yevhen Kondrashyn <ykondras@cisco.com>
+Date: Mon, 16 Nov 2026 16:20:42 +0100
+Subject: [PATCH] serial: core: retry TX after runtime resume
+
+__uart_start() requests an asynchronous runtime resume and only calls the
+UART driver's start_tx() callback when the serial-port child is already
+active, unless runtime PM is disabled on the physical device.
+
+The resume callback checks the transmit FIFO before the PM core publishes
+RPM_ACTIVE. A write arriving after that check can enqueue data while the
+child is still RPM_RESUMING. __uart_start() then skips start_tx(), and the
+resume callback has already missed the new data. The bytes remain queued
+until the runtime-suspend busy check starts TX. On the affected Cisco
+C8220 console ports, this stalls part of a write for the 500 ms autosuspend
+delay.
+
+Queue per-port work when __uart_start() cannot start TX during runtime
+resume. The worker waits for resume to finish without holding the UART
+lock, then checks the current FIFO, flow-control and port state under that
+lock before starting TX. Hold the runtime-PM reference across this check
+and balance it after the TX kick. Use pm_wq to follow the PM freeze rules.
+
+Initialize the work before device_add() exposes the port. On close, block
+new TX work under the UART lock and cancel pending work before shutting
+down the driver or freeing the transmit buffer. Disable and drain the work
+before unregistering the port so a racing enqueue cannot outlive it.
+
+Fixes: 84a9582fd203 ("serial: core: Start managing serial controllers to enable runtime PM")
+Signed-off-by: Yevhen Kondrashyn <ykondras@cisco.com>
+
+---
+ drivers/tty/serial/serial_base.h     |  6 +++++
+ drivers/tty/serial/serial_base_bus.c |  1 +
+ drivers/tty/serial/serial_core.c     | 10 ++++++---
+ drivers/tty/serial/serial_port.c     | 43 ++++++++++++++++++++++++++++++++++++
+ 4 files changed, 57 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/tty/serial/serial_base.h b/drivers/tty/serial/serial_base.h
+index 0d50db5b660b0338bd49d7583a2ce61484482298..8515c65a99301c8d3c3ef9279f04b8e333ebf690 100644
+--- a/drivers/tty/serial/serial_base.h
++++ b/drivers/tty/serial/serial_base.h
+@@ -6,6 +6,8 @@
+  * Author: Tony Lindgren <tony@atomide.com>
+  */
+ 
++#include <linux/workqueue_types.h>
++
+ #define to_serial_base_ctrl_device(d) container_of((d), struct serial_ctrl_device, dev)
+ #define to_serial_base_port_device(d) container_of((d), struct serial_port_device, dev)
+ 
+@@ -22,6 +24,7 @@ struct serial_ctrl_device {
+ struct serial_port_device {
+ 	struct device dev;
+ 	struct uart_port *port;
++	struct work_struct tx_work;
+ 	unsigned int tx_enabled:1;
+ };
+ 
+@@ -33,6 +36,9 @@ void serial_base_port_exit(void);
+ 
+ void serial_base_port_startup(struct uart_port *port);
+ void serial_base_port_shutdown(struct uart_port *port);
++void serial_base_port_init_tx_work(struct serial_port_device *port_dev);
++void serial_base_port_queue_tx_work(struct serial_port_device *port_dev);
++void serial_base_port_disable_tx_work(struct serial_port_device *port_dev);
+ 
+ int serial_base_driver_register(struct device_driver *driver);
+ void serial_base_driver_unregister(struct device_driver *driver);
+diff --git a/drivers/tty/serial/serial_base_bus.c b/drivers/tty/serial/serial_base_bus.c
+index 1e1ad28d83fcf7f9be6658df05bc444490a2b3a0..2f7dbaf1f8b7bf5c0c9da9d7dbe1df0a430400f3 100644
+--- a/drivers/tty/serial/serial_base_bus.c
++++ b/drivers/tty/serial/serial_base_bus.c
+@@ -182,6 +182,7 @@ struct serial_port_device *serial_base_port_add(struct uart_port *port,
+ 		goto err_put_device;
+ 
+ 	port_dev->port = port;
++	serial_base_port_init_tx_work(port_dev);
+ 
+ 	err = device_add(&port_dev->dev);
+ 	if (err)
+diff --git a/drivers/tty/serial/serial_core.c b/drivers/tty/serial/serial_core.c
+index 75272749b39746f971ba9b6b39f61bf8560c8ffa..f18ed4cbb616c3fccc60a603c2184d50d6c6499f 100644
+--- a/drivers/tty/serial/serial_core.c
++++ b/drivers/tty/serial/serial_core.c
+@@ -143,6 +143,8 @@ static void __uart_start(struct uart_state *state)
+ 		return;
+ 
+ 	port_dev = port->port_dev;
++	if (!port_dev->tx_enabled)
++		return;
+ 
+ 	/* Increment the runtime PM usage count for the active check below */
+ 	err = pm_runtime_get(&port_dev->dev);
+@@ -152,12 +154,13 @@ static void __uart_start(struct uart_state *state)
+ 	}
+ 
+ 	/*
+-	 * Start TX if enabled, and kick runtime PM. If the device is not
+-	 * enabled, serial_port_runtime_resume() calls start_tx() again
+-	 * after enabling the device.
++	 * The resume callback may have checked the FIFO before this write.
++	 * Queue another TX check after runtime resume finishes.
+ 	 */
+ 	if (!pm_runtime_enabled(port->dev) || pm_runtime_active(&port_dev->dev))
+ 		port->ops->start_tx(port);
++	else
++		serial_base_port_queue_tx_work(port_dev);
+ 	pm_runtime_mark_last_busy(&port_dev->dev);
+ 	pm_runtime_put_autosuspend(&port_dev->dev);
+ }
+@@ -3445,6 +3448,7 @@ void serial_core_unregister_port(struct uart_driver *drv, struct uart_port *port
+ 	mutex_lock(&port_mutex);
+ 
+ 	port->flags |= UPF_DEAD;
++	serial_base_port_disable_tx_work(port_dev);
+ 
+ 	serial_core_remove_one_port(drv, port);
+ 
+diff --git a/drivers/tty/serial/serial_port.c b/drivers/tty/serial/serial_port.c
+index 85285c56fabff4e2da327d22310b5cc5bd2d97c0..27fbd3d6236e805c6cf54625727be8ad522076fc 100644
+--- a/drivers/tty/serial/serial_port.c
++++ b/drivers/tty/serial/serial_port.c
+@@ -15,6 +15,7 @@
+ #include <linux/property.h>
+ #include <linux/serial_core.h>
+ #include <linux/spinlock.h>
++#include <linux/workqueue.h>
+ 
+ #include "serial_base.h"
+ 
+@@ -27,6 +28,44 @@ static int __serial_port_busy(struct uart_port *port)
+ 		!kfifo_is_empty(&port->state->port.xmit_fifo);
+ }
+ 
++static void serial_port_tx_work(struct work_struct *work)
++{
++	struct serial_port_device *port_dev =
++		container_of(work, struct serial_port_device, tx_work);
++	struct device *dev = &port_dev->dev;
++	struct uart_port *port = port_dev->port;
++	unsigned long flags;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret < 0)
++		return;
++
++	uart_port_lock_irqsave(port, &flags);
++	if (!(port->flags & UPF_DEAD) && port_dev->tx_enabled &&
++	    __serial_port_busy(port))
++		port->ops->start_tx(port);
++	uart_port_unlock_irqrestore(port, flags);
++
++	pm_runtime_mark_last_busy(dev);
++	pm_runtime_put_autosuspend(dev);
++}
++
++void serial_base_port_init_tx_work(struct serial_port_device *port_dev)
++{
++	INIT_WORK(&port_dev->tx_work, serial_port_tx_work);
++}
++
++void serial_base_port_queue_tx_work(struct serial_port_device *port_dev)
++{
++	queue_pm_work(&port_dev->tx_work);
++}
++
++void serial_base_port_disable_tx_work(struct serial_port_device *port_dev)
++{
++	disable_work_sync(&port_dev->tx_work);
++}
++
+ static int serial_port_runtime_resume(struct device *dev)
+ {
+ 	struct serial_port_device *port_dev = to_serial_base_port_device(dev);
+@@ -111,6 +150,7 @@ void serial_base_port_shutdown(struct uart_port *port)
+ 	struct serial_port_device *port_dev = port->port_dev;
+ 
+ 	serial_base_port_set_tx(port, port_dev, false);
++	cancel_work_sync(&port_dev->tx_work);
+ }
+ 
+ static DEFINE_RUNTIME_DEV_PM_OPS(serial_port_pm,
+@@ -128,6 +168,9 @@ static int serial_port_probe(struct device *dev)
+ 
+ static int serial_port_remove(struct device *dev)
+ {
++	struct serial_port_device *port_dev = to_serial_base_port_device(dev);
++
++	cancel_work_sync(&port_dev->tx_work);
+ 	pm_runtime_dont_use_autosuspend(dev);
+ 	pm_runtime_disable(dev);
+ 
