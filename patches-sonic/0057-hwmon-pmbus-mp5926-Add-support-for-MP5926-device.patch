@@ -9,19 +9,15 @@ The MP5926 is a high voltage hot-swap controller capable of operating
 with supplies 8V to 80V. The MP5926 provides a controlled soft start
 during hot insertion to ensure a controlled output voltage ramp occurs.
 
-Write PAGE 0 at probe: the device may have been left on a non-zero page
-and, with .pages = 1, the PMBus core never programs PAGE itself.
+The chip reports VOUT either in direct or in linear11 format, selected by
+bit 12 of EFUSE_CFG (0xCF). For linear11 the PMBus core expects linear16,
+so READ_VOUT returns only the unsigned 11-bit mantissa and the exponent,
+read once at probe, is reported through VOUT_MODE. Select PAGE 0 at probe.
+Per-device format and coefficient settings are kept in devm-allocated
+driver data, so the shared pmbus_driver_info is not modified at probe.
 
-EFUSE_CFG bit 12 selects the telemetry format. When set, all quantities
-are linear11: the driver keeps the unsigned 11-bit READ_VOUT mantissa
-and reports the exponent read at probe through VOUT_MODE. Otherwise the
-direct format is used, and the input current coefficient is changed
-when I_SCALE_SEL bit 6 is set.
-
+Upstream-Status: Inappropriate [downstream]
 Signed-off-by: Vadim Pasternak <vadimp@nvidia.com>
-
-Upstream-Status: Pending [modified from mainline ca2cf3554492]
-
 ---
  drivers/hwmon/pmbus/Kconfig  |   9 ++
  drivers/hwmon/pmbus/Makefile |   1 +

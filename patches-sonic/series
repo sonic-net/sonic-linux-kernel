@@ -124,7 +124,10 @@ driver-i2c-smbus-add-disable_spd-module-parameter.patch
 0043-hwmon-pmbus-Add-support-for-MPS-Multi-phase-mp2855-c.patch
 0044-platform_data-mlxreg-Add-non-sticky-bit-indication-f.patch
 0045-platform-mellanox-mlxreg-hotplug-Add-handling-of-non.patch
-0046-platform-mellanox-nvsw-bmc-Add-system-control-and-mo.patch
+0046-platform-mellanox-nvsw-host-spc6-Add-system-control-.patch
+0046-1-platform-mellanox-nvsw-host-nvl6-Add-system-control.patch
+0046-2-platform-mellanox-nvsw-bmc-Add-system-control-and-m.patch
+0046-3-platform-mellanox-nvsw-host-spc5-Add-system-control.patch
 0052-platform-mellanox-Introduce-support-for-switches-equ.patch
 0053-platform-mellanox-mlx-platform-Add-support-for-new-X.patch
 0054-i2c-asf-Introduce-MCTP-support-over-ASF-controller.patch
@@ -141,9 +144,20 @@ driver-i2c-smbus-add-disable_spd-module-parameter.patch
 0062-Add-support-for-NXP-s-PCF85053A-RTC-chip.patch
 0063-reset-phy-using-polling-function-not-register-write.patch
 0064-hwmon-pmbus-isl68137-Add-support-for-Renesas-RAA2289.patch
+0064-8-amd-xgbe-force-LEDs-off-on-admin-down-for-external-M.patch
 0070-nvme-pci-try-flr-on-controller-disable-failure.patch
 0072-iio-adc-max1363-Add-ability-to-set-scale-of-the-ADC.patch
-0073-i2c-dev-Fix-duplicate-chardev-registration-during-mo.patch
+0073-platform-mellanox-Add-support-for-new-SN6600-Nvidia-.patch
+0074-i2c-dev-Fix-duplicate-chardev-registration-during-mo.patch
+0075-platform-mellanox-nvsw-host-spc6-Add-the-management-.patch
+0076-platform-mellanox-mlx-platform-Downstream-Add-eth0-P.patch
+0077-platform-mellanox-nvsw-host-nvl6-Fix-the-management-.patch
+0078-platform-mellanox-nvsw-host-nvl6-Introduce-cpu-power.patch
+0079-platform-mellanox-nvsw-Notify-BMC-on-CPU-power-off-c.patch
+0080-platform-mellanox-mlx-platform-Fix-SW-reboot-reset-ca.patch
+0081-platform-mellanox-mlx-platform-Expose-hot-plug-statu.patch
+0082-platform-mellanox-Add-platform-driver-for-Nvidia-NVL.patch
+0083-platform-mellanox-Add-support-for-SN6200_LD.patch
 8000-mlxsw-Use-weak-reverse-dependencies-for-firmware-fla.patch
 8002-mlxsw-i2c-SONIC-ISSU-Prevent-transaction-execution-f.patch
 8003-mlxsw-minimal-Downstream-Ignore-error-reading-SPAD-r.patch
@@ -158,6 +172,7 @@ driver-i2c-smbus-add-disable_spd-module-parameter.patch
 8013-hwmon-pmbus-mp2975-Clear-interrupts-at-probe.patch
 8014-mlxsw-i2c-Downstream-Increase-I2C-timeout-for-HW-sem.patch
 8015-hwmon-pmbus-mp2975-Get-vout-fault-limits-dynamically.patch
+9011-i2c-mlxcpld-eSPI-LPC-bridge-WA-for-long-LPC-transact.patch
 ###-> mellanox_hw_mgmt-end
 
 # Cisco patches for 5.10 kernel
@@ -330,6 +345,7 @@ micas-m2-w6950-128oc-dts.patch
 0012-usb-ehci-Add-Aspeed-AST2700-support.patch
 0013-watchdog-aspeed-Set-WDT_RESET_MASK1-bit-1-on-AST2700.patch
 0014-i2c-ast2600-fix-NULL-deref-in-the-AST2700-buffer-mo.patch
+0015-watchdog-aspeed-tag-restart-reason-in-WDT-reload-val.patch
 ###-> nvidia_aspeed_bmc-end
 
 # Fixes for CVEs, each named for the CVE it resolves so the SBOM

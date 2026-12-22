@@ -25,6 +25,11 @@ will be closed for getting interrupts.
 User will be notified through the log error and will be instructed to
 replace broken device.
 
+Once a bit is marked as storming, keep it masked when the event mask is
+re-armed at the end of the work handler, so that the isolated device is not
+unmasked again by the next event.
+
+Upstream-Status: Inappropriate [downstream]
 Signed-off-by: Roy Cohen <roycohen@nvidia.com>
 ---
  drivers/platform/mellanox/mlxreg-hotplug.c | 36 +++++++++++++++++++++++++++---
@@ -107,7 +112,7 @@ index 51dac7e..2b52610 100644
 +	/* Unmask event, exclude storming bits. */
  	ret = regmap_write(priv->regmap, item->reg + MLXREG_HOTPLUG_MASK_OFF,
 -			   item->mask);
-++			   item->mask & ~item->storming_bits);
++			   item->mask & ~item->storming_bits);
  
   out:
  	if (ret)

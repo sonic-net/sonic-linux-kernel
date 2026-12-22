@@ -6,30 +6,29 @@ Subject: [PATCH] hwmon: pmbus/isl68137: Add support for Renesas RAA228942 and
 
 Add I2C device IDs for Renesas RAA228942 and RAA228943.
 
-Both devices use the existing 2-rail non-TC behavior. RAA228943 also
-stores its VOUT OV/UV fault tolerances in vendor DMA registers instead
-of the standard PMBus limit registers. Add a dedicated variant that
-reads the per-page DMA tolerance and returns the absolute fault limit
-as VOUT_COMMAND (VID) plus or minus that tolerance.
+RAA228942 and RAA228943 need VMON suppressed and the under-temperature /
+POUT_MAX limits masked, so each receives its own variant rather than
+altering the shared 2-rail non-TC case. RAA228943 additionally stores its
+VOUT OV/UV fault tolerances in vendor DMA registers instead of the
+standard PMBus limit registers; its variant returns VOUT_COMMAND (VID)
+plus or minus the per-page DMA tolerance.
 
-The dedicated variant keeps the DMA behavior isolated to RAA228943.
-RAA228942 and all existing devices retain their current behavior.
+raa_dmpvr2_2rail_nontc is left untouched, so RAA228228 and all other
+existing devices retain their current behavior.
 
+Upstream-Status: Inappropriate [downstream]
 Signed-off-by: Dawei Liu <dawei.liu.jy@renesas.com>
 Signed-off-by: Vasily Vityukov <vvityukov@nvidia.com>
-
-Upstream-Status: Pending
-
 ---
- Documentation/hwmon/isl68137.rst |   23 +++++++
- drivers/hwmon/pmbus/isl68137.c   |  119 +++++++++++++++++++++++++++++++++++++++
- 2 files changed, 142 insertions(+)
+ Documentation/hwmon/isl68137.rst |   23 ++++++++
+ drivers/hwmon/pmbus/isl68137.c   |  112 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 135 insertions(+)
 
 diff --git a/Documentation/hwmon/isl68137.rst b/Documentation/hwmon/isl68137.rst
-index 0e71b22047f8..7a836bf28e8b 100644
+index 0e71b22047f8..1a1424dd640f 100644
 --- a/Documentation/hwmon/isl68137.rst
 +++ b/Documentation/hwmon/isl68137.rst
-@@ -374,6 +374,29 @@ Supported chips:
+@@ -374,6 +374,29 @@
  
        Publicly available (after August 2020 launch) at the Renesas website
  
@@ -60,7 +59,6 @@ index 0e71b22047f8..7a836bf28e8b 100644
  
      Prefix: 'raa229001'
 diff --git a/drivers/hwmon/pmbus/isl68137.c b/drivers/hwmon/pmbus/isl68137.c
-index c868fcd12182..79c47fabb8e7 100644
 --- a/drivers/hwmon/pmbus/isl68137.c
 +++ b/drivers/hwmon/pmbus/isl68137.c
 @@ -21,6 +21,9 @@
@@ -73,20 +71,19 @@ index c868fcd12182..79c47fabb8e7 100644
  enum chips {
  	isl68137,
  	isl68220,
-@@ -68,6 +71,8 @@ enum variants {
+@@ -68,6 +71,7 @@
  	raa_dmpvr2_1rail,
  	raa_dmpvr2_2rail,
  	raa_dmpvr2_2rail_nontc,
-+	raa_dmpvr2_2rail_nontc_228942,
 +	raa_dmpvr2_2rail_nontc_vidrel,
  	raa_dmpvr2_3rail,
  	raa_dmpvr2_hv,
  };
-@@ -196,6 +201,104 @@ static int raa_dmpvr2_read_word_data(struct i2c_client *client, int page,
+@@ -196,6 +200,105 @@
  	return ret;
  }
  
-+static int raa228942_read_word_data(struct i2c_client *client, int page,
++static int raa_dmpvr2_nontc_read_word_data(struct i2c_client *client, int page,
 +					   int phase, int reg)
 +{
 +	switch (reg) {
@@ -154,7 +151,8 @@ index c868fcd12182..79c47fabb8e7 100644
 +	if (vid_raw < 0)
 +		return vid_raw;
 +
-+	return is_ov_limit ? (vid_raw + tol_raw) : (vid_raw - tol_raw);
++	return clamp_val(is_ov_limit ? (vid_raw + tol_raw) :
++			 (vid_raw - tol_raw), 0, 0xFFFF);
 +}
 +
 +static int raa228943_read_word_data(struct i2c_client *client, int page,
@@ -180,24 +178,17 @@ index c868fcd12182..79c47fabb8e7 100644
 +			return -ENODATA;
 +		return raa228943_ov_uv_fault_limit(client, page, addr, false);
 +	default:
-+		return raa228942_read_word_data(client, page, phase, reg);
++		return raa_dmpvr2_nontc_read_word_data(client, page, phase, reg);
 +	}
 +}
 +
  static struct pmbus_driver_info raa_dmpvr_info = {
  	.pages = 3,
  	.format[PSC_VOLTAGE_IN] = direct,
-@@ -269,6 +372,20 @@ static int isl68137_probe(struct i2c_client *client)
+@@ -269,6 +372,13 @@
  		info->pages = 2;
  		info->read_word_data = raa_dmpvr2_read_word_data;
  		break;
-+	case raa_dmpvr2_2rail_nontc_228942:
-+		info->func[0] &= ~PMBUS_HAVE_VMON;
-+		info->func[0] &= ~PMBUS_HAVE_TEMP3;
-+		info->func[1] &= ~PMBUS_HAVE_TEMP3;
-+		info->pages = 2;
-+		info->read_word_data = raa228942_read_word_data;
-+		break;
 +	case raa_dmpvr2_2rail_nontc_vidrel:
 +		info->func[0] &= ~PMBUS_HAVE_VMON;
 +		info->func[0] &= ~PMBUS_HAVE_TEMP3;
@@ -208,12 +199,14 @@ index c868fcd12182..79c47fabb8e7 100644
  	case raa_dmpvr2_3rail:
  		info->read_word_data = raa_dmpvr2_read_word_data;
  		break;
-@@ -329,6 +446,8 @@ static const struct i2c_device_id raa_dm
+@@ -329,6 +439,8 @@
  	{"raa228004", raa_dmpvr2_hv},
  	{"raa228006", raa_dmpvr2_hv},
  	{"raa228228", raa_dmpvr2_2rail_nontc},
-+	{"raa228942", raa_dmpvr2_2rail_nontc_228942},
++	{"raa228942", raa_dmpvr2_2rail_nontc_vidrel},
 +	{"raa228943", raa_dmpvr2_2rail_nontc_vidrel},
  	{"raa229001", raa_dmpvr2_2rail},
  	{"raa229004", raa_dmpvr2_2rail},
  	{}
+-- 
+2.34.1

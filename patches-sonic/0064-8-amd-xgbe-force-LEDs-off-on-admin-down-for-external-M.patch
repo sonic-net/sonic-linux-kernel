@@ -1,0 +1,196 @@
+From 0811f4374e88debf1063d4ba8a40b9cca8c0bfcc Mon Sep 17 00:00:00 2001
+From: Ajit Kumar <Ajit.Kumar@amd.com>
+Date: Tue, 1 Dec 2026 15:27:54 +0530
+Subject: [PATCH] amd-xgbe: force LEDs off on admin-down for external Marvell
+ PHY
+
+On admin-down the driver freed the external Marvell 88E1510-family PHY and
+powered it off, leaving its LED pins undriven so the board LEDs stayed lit.
+
+Keep this PHY attached and powered on admin-down and force its LEDs off.
+Restore the LED setting and re-initialise the PHY on the next open. Full
+teardown is still done on device removal.
+
+Upstream-Status: Inappropriate [downstream]
+Signed-off-by: Ajit Kumar <Ajit.Kumar@amd.com>
+---
+ drivers/net/ethernet/amd/xgbe/xgbe-main.c   |  2 +
+ drivers/net/ethernet/amd/xgbe/xgbe-phy-v2.c | 84 ++++++++++++++++++++-
+ drivers/net/ethernet/amd/xgbe/xgbe.h        |  2 +
+ 3 files changed, 84 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/amd/xgbe/xgbe-main.c b/drivers/net/ethernet/amd/xgbe/xgbe-main.c
+index 6e8fafb2acba..61be1e50074e 100644
+--- a/drivers/net/ethernet/amd/xgbe/xgbe-main.c
++++ b/drivers/net/ethernet/amd/xgbe/xgbe-main.c
+@@ -420,6 +420,8 @@ void xgbe_deconfig_netdev(struct xgbe_prv_data *pdata)
+ 	if (IS_REACHABLE(CONFIG_PTP_1588_CLOCK))
+ 		xgbe_ptp_unregister(pdata);
+ 
++	pdata->phy_removing = 1;
++
+ 	unregister_netdev(netdev);
+ 
+ 	pdata->phy_if.phy_exit(pdata);
+diff --git a/drivers/net/ethernet/amd/xgbe/xgbe-phy-v2.c b/drivers/net/ethernet/amd/xgbe/xgbe-phy-v2.c
+index 0a99a21af581..ab4968c184d8 100644
+--- a/drivers/net/ethernet/amd/xgbe/xgbe-phy-v2.c
++++ b/drivers/net/ethernet/amd/xgbe/xgbe-phy-v2.c
+@@ -117,6 +117,7 @@
+ #include <linux/module.h>
+ #include <linux/device.h>
+ #include <linux/kmod.h>
++#include <linux/marvell_phy.h>
+ #include <linux/mdio.h>
+ #include <linux/phy.h>
+ #include <linux/ethtool.h>
+@@ -368,6 +369,9 @@ struct xgbe_phy_data {
+ 	enum xgbe_mdio_mode phydev_mode;
+ 	struct mii_bus *mii;
+ 	struct phy_device *phydev;
++	unsigned int phy_pdown;
++	unsigned int phy_kept;
++	u16 phy_led_ctrl;
+ 	enum xgbe_mdio_reset mdio_reset;
+ 	unsigned int mdio_reset_addr;
+ 	unsigned int mdio_reset_gpio;
+@@ -909,11 +913,49 @@ static bool xgbe_phy_sfp_bit_rate(struct xgbe_sfp_eeprom *sfp_eeprom,
+ 	return sfp_base[XGBE_SFP_BASE_BR] >= min;
+ }
+ 
++#define XGBE_MRVL_LED_PAGE		3
++#define XGBE_MRVL_LED_CTRL		16
++#define XGBE_MRVL_LED_MASK		0x0fff
++#define XGBE_MRVL_LED_FORCE_OFF		0x0888
++
++static void xgbe_phy_mrvl_down(struct xgbe_prv_data *pdata)
++{
++	struct xgbe_phy_data *phy_data = pdata->phy_data;
++	struct phy_device *phydev = phy_data->phydev;
++	int ret;
++
++	if (phy_data->phy_pdown)
++		return;
++
++	ret = phy_read_paged(phydev, XGBE_MRVL_LED_PAGE, XGBE_MRVL_LED_CTRL);
++	if (ret < 0)
++		return;
++	phy_data->phy_led_ctrl = ret & XGBE_MRVL_LED_MASK;
++
++	phy_modify_paged(phydev, XGBE_MRVL_LED_PAGE, XGBE_MRVL_LED_CTRL,
++			 XGBE_MRVL_LED_MASK, XGBE_MRVL_LED_FORCE_OFF);
++	phy_data->phy_pdown = 1;
++}
++
++static void xgbe_phy_mrvl_up(struct xgbe_prv_data *pdata)
++{
++	struct xgbe_phy_data *phy_data = pdata->phy_data;
++	struct phy_device *phydev = phy_data->phydev;
++
++	if (!phy_data->phy_pdown)
++		return;
++
++	phy_modify_paged(phydev, XGBE_MRVL_LED_PAGE, XGBE_MRVL_LED_CTRL,
++			 XGBE_MRVL_LED_MASK, phy_data->phy_led_ctrl);
++	phy_data->phy_pdown = 0;
++}
++
+ static void xgbe_phy_free_phy_device(struct xgbe_prv_data *pdata)
+ {
+ 	struct xgbe_phy_data *phy_data = pdata->phy_data;
+ 
+ 	if (phy_data->phydev) {
++		xgbe_phy_mrvl_up(pdata);
+ 		phy_detach(phy_data->phydev);
+ 		phy_device_remove(phy_data->phydev);
+ 		phy_device_free(phy_data->phydev);
+@@ -1045,8 +1087,22 @@ static int xgbe_phy_find_phy_device(struct xgbe_prv_data *pdata)
+ 	int ret;
+ 
+ 	/* If we already have a PHY, just return */
+-	if (phy_data->phydev)
++	if (phy_data->phydev) {
++		if (phy_data->phy_kept) {
++			/* The MAC reset in xgbe_stop() cleared the MDIO
++			 * clause-22 port setting; without it the PHY reads 0xffff.
++			 */
++			ret = pdata->hw_if.set_ext_mii_mode(pdata,
++							    phy_data->mdio_addr,
++							    phy_data->phydev_mode);
++			if (ret)
++				return ret;
++			xgbe_phy_mrvl_up(pdata);
++			phy_init_hw(phy_data->phydev);
++			phy_data->phy_kept = 0;
++		}
+ 		return 0;
++	}
+ 
+ 	/* Clear the extra AN flag */
+ 	pdata->an_again = 0;
+@@ -3419,19 +3475,32 @@ static void xgbe_phy_an_pre(struct xgbe_prv_data *pdata)
+ static void xgbe_phy_stop(struct xgbe_prv_data *pdata)
+ {
+ 	struct xgbe_phy_data *phy_data = pdata->phy_data;
++	bool keep;
++
++	keep = phy_data->phydev && !pdata->phy_removing &&
++	       ((phy_data->phydev->phy_id & MARVELL_PHY_ID_MASK) ==
++		MARVELL_PHY_ID_88E1510);
+ 
+ 	/* If we have an external PHY, free it */
+-	xgbe_phy_free_phy_device(pdata);
++	if (keep) {
++		xgbe_phy_mrvl_down(pdata);
++		phy_data->phy_kept = 1;
++	} else {
++		xgbe_phy_free_phy_device(pdata);
++	}
+ 
+ 	/* Reset SFP data */
+ 	xgbe_phy_sfp_reset(phy_data);
+-	xgbe_phy_sfp_mod_absent(pdata);
++	/* sfp_mod_absent() would free the PHY device again */
++	if (!keep)
++		xgbe_phy_sfp_mod_absent(pdata);
+ 
+ 	/* Reset CDR support */
+ 	xgbe_phy_cdr_track(pdata);
+ 
+ 	/* Power off the PHY */
+-	xgbe_phy_power_off(pdata);
++	if (!keep)
++		xgbe_phy_power_off(pdata);
+ 
+ 	/* Stop the I2C controller */
+ 	pdata->i2c_if.i2c_stop(pdata);
+@@ -3501,6 +3570,13 @@ static int xgbe_phy_reset(struct xgbe_prv_data *pdata)
+ 	if (!phy_data->phydev)
+ 		return 0;
+ 
++	/* PHY kept attached across admin-down: MDIO completion needs the
++	 * ISR, which is only requested later in xgbe_start(); the PHY is
++	 * re-initialised in xgbe_phy_find_phy_device() instead.
++	 */
++	if (phy_data->phy_kept)
++		return 0;
++
+ 	/* Reset the external PHY */
+ 	ret = xgbe_phy_mdio_reset(pdata);
+ 	if (ret)
+diff --git a/drivers/net/ethernet/amd/xgbe/xgbe.h b/drivers/net/ethernet/amd/xgbe/xgbe.h
+index ebe504cb9a11..1c851442b750 100644
+--- a/drivers/net/ethernet/amd/xgbe/xgbe.h
++++ b/drivers/net/ethernet/amd/xgbe/xgbe.h
+@@ -1250,6 +1250,8 @@ struct xgbe_prv_data {
+ 	/* Keeps track of power mode */
+ 	unsigned int power_down;
+ 
++	unsigned int phy_removing;
++
+ 	/* Network interface message level setting */
+ 	u32 msg_enable;
+ 
+-- 
+2.43.0
+

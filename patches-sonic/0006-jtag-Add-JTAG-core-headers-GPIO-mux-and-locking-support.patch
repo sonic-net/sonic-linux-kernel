@@ -1,4 +1,5 @@
 From: SONiC JTAG patch <sonic@nvidia.com>
+Date: Tue, 22 Sep 2026 16:13:17 +0300
 Subject: [PATCH] jtag: Add JTAG core headers, GPIO mux, and locking support
 
 Add the JTAG core framework headers (include/linux/jtag.h and
@@ -14,10 +15,8 @@ userspace client can hold the device at a time.
 Add the jtag-aspeed-internal driver for Aspeed SoC internal JTAG
 controller support.
 
+Upstream-Status: Inappropriate [downstream]
 Signed-off-by: SONiC JTAG patch <sonic@nvidia.com>
-
-Upstream-Status: Pending
-
 ---
 Rebased to Linux 6.12.94: the jtag-aspeed.c include-block hunk was
 re-contextualised because the 6.12.94 Aspeed base now adds

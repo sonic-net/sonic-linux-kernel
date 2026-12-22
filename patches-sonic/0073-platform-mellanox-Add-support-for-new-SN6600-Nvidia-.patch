@@ -1,0 +1,907 @@
+From 2f35dd32fa14b7e13e5e3bcf8dddf287fa989e8e Mon Sep 17 00:00:00 2001
+From: Oleksandr Shamray <oleksandrs@nvidia.com>
+Date: Mon, 18 May 2026 15:08:45 +0300
+Subject: [PATCH] platform: mellanox: Add support for new SN6600 Nvidia system
+
+Add support for SN6600 Nvidia switch.
+SN6600 is a 102.4Tbps switch based on Nvidia SPC-6 ASIC equipped with 64
+OSFP ports supporting 100Gbps - 800Gbps speeds, 1+2 service ports
+
+Both equipped with:
+- Air-cooled with 5 fan units.
+- 2 + 2 redundant 2700W PSUs.
+- System management board based on AMD CPU with secure-boot support.
+
+Upstream-Status: Inappropriate [downstream]
+Reviewed-by: Oleksandr Shamray <oleksandrs@nvidia.com>
+Signed-off-by: Vadim Pasternak <vadimp@nvidia.com>
+---
+ drivers/platform/mellanox/nvsw-core.c      |  53 ++
+ drivers/platform/mellanox/nvsw-host-spc6.c | 613 ++++++++++++++++++++-
+ drivers/platform/mellanox/nvsw.h           |  22 +
+ 3 files changed, 686 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/platform/mellanox/nvsw-core.c b/drivers/platform/mellanox/nvsw-core.c
+index f3c48adf..faa4a883 100644
+--- a/drivers/platform/mellanox/nvsw-core.c
++++ b/drivers/platform/mellanox/nvsw-core.c
+@@ -43,6 +43,9 @@ static bool nvsw_writeable_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_GP5_OFFSET:
+ 	case NVSW_REG_GP6_OFFSET:
+ 	case NVSW_REG_LED1_OFFSET:
++	case NVSW_REG_LED2_OFFSET:
++	case NVSW_REG_LED3_OFFSET:
++	case NVSW_REG_LED4_OFFSET:
+ 	case NVSW_REG_LED5_OFFSET:
+ 	case NVSW_REG_LED6_OFFSET:
+ 	case NVSW_REG_LED7_OFFSET:
+@@ -70,8 +73,14 @@ static bool nvsw_writeable_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_VR1_ALERT_MASK_OFFSET:
+ 	case NVSW_REG_VR2_ALERT_EVENT_OFFSET:
+ 	case NVSW_REG_VR2_ALERT_MASK_OFFSET:
++	case NVSW_REG_PS_AC_2_EVENT_OFFSET:
++	case NVSW_REG_PS_AC_2_MASK_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_EVENT_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_MASK_OFFSET:
++	case NVSW_REG_PS_2_EVENT_OFFSET:
++	case NVSW_REG_PS_2_MASK_OFFSET:
++	case NVSW_REG_PS_ALARM_EVENT_OFFSET:
++	case NVSW_REG_PS_ALARM_MASK_OFFSET:
+ 	case NVSW_REG_FAN_EVENT_OFFSET:
+ 	case NVSW_REG_FAN_MASK_OFFSET:
+ 	case NVSW_REG_PWRB_EVENT_OFFSET:
+@@ -145,6 +154,9 @@ static bool nvsw_readable_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_RESET_CAUSE1_OFFSET:
+ 	case NVSW_REG_RESET_CAUSE2_OFFSET:
+ 	case NVSW_REG_LED1_OFFSET:
++	case NVSW_REG_LED2_OFFSET:
++	case NVSW_REG_LED3_OFFSET:
++	case NVSW_REG_LED4_OFFSET:
+ 	case NVSW_REG_LED5_OFFSET:
+ 	case NVSW_REG_LED6_OFFSET:
+ 	case NVSW_REG_LED7_OFFSET:
+@@ -202,9 +214,18 @@ static bool nvsw_readable_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_VR2_ALERT_OFFSET:
+ 	case NVSW_REG_VR2_ALERT_EVENT_OFFSET:
+ 	case NVSW_REG_VR2_ALERT_MASK_OFFSET:
++	case NVSW_REG_PS_AC_2_OFFSET:
++	case NVSW_REG_PS_AC_2_EVENT_OFFSET:
++	case NVSW_REG_PS_AC_2_MASK_OFFSET:
++	case NVSW_REG_PS_2_OFFSET:
++	case NVSW_REG_PS_2_EVENT_OFFSET:
++	case NVSW_REG_PS_2_MASK_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_EVENT_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_MASK_OFFSET:
++	case NVSW_REG_PS_ALARM_OFFSET:
++	case NVSW_REG_PS_ALARM_EVENT_OFFSET:
++	case NVSW_REG_PS_ALARM_MASK_OFFSET:
+ 	case NVSW_REG_CPLD8_PN_OFFSET:
+ 	case NVSW_REG_CPLD8_PN1_OFFSET:
+ 	case NVSW_REG_CPLD8_VER_OFFSET:
+@@ -246,6 +267,16 @@ static bool nvsw_readable_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_TACHO10_OFFSET:
+ 	case NVSW_REG_TACHO11_OFFSET:
+ 	case NVSW_REG_TACHO12_OFFSET:
++	case NVSW_REG_TACHO13_OFFSET:
++	case NVSW_REG_TACHO14_OFFSET:
++	case NVSW_REG_TACHO15_OFFSET:
++	case NVSW_REG_TACHO16_OFFSET:
++	case NVSW_REG_TACHO17_OFFSET:
++	case NVSW_REG_TACHO18_OFFSET:
++	case NVSW_REG_TACHO19_OFFSET:
++	case NVSW_REG_TACHO20_OFFSET:
++	case NVSW_REG_CURRENT_TEMP_RO:
++	case NVSW_REG_SWITCH_IC_QTY:
+ 	case NVSW_REG_FAN_CAP1_OFFSET:
+ 	case NVSW_REG_FAN_DRW_CAP_OFFSET:
+ 	case NVSW_REG_TACHO_SPEED_OFFSET:
+@@ -323,6 +354,9 @@ static bool nvsw_volatile_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_RESET_CAUSE1_OFFSET:
+ 	case NVSW_REG_RESET_CAUSE2_OFFSET:
+ 	case NVSW_REG_LED1_OFFSET:
++	case NVSW_REG_LED2_OFFSET:
++	case NVSW_REG_LED3_OFFSET:
++	case NVSW_REG_LED4_OFFSET:
+ 	case NVSW_REG_LED5_OFFSET:
+ 	case NVSW_REG_LED6_OFFSET:
+ 	case NVSW_REG_LED7_OFFSET:
+@@ -378,9 +412,18 @@ static bool nvsw_volatile_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_VR2_ALERT_OFFSET:
+ 	case NVSW_REG_VR2_ALERT_EVENT_OFFSET:
+ 	case NVSW_REG_VR2_ALERT_MASK_OFFSET:
++	case NVSW_REG_PS_AC_2_OFFSET:
++	case NVSW_REG_PS_AC_2_EVENT_OFFSET:
++	case NVSW_REG_PS_AC_2_MASK_OFFSET:
++	case NVSW_REG_PS_2_OFFSET:
++	case NVSW_REG_PS_2_EVENT_OFFSET:
++	case NVSW_REG_PS_2_MASK_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_EVENT_OFFSET:
+ 	case NVSW_REG_PS_DC_OK_MASK_OFFSET:
++	case NVSW_REG_PS_ALARM_OFFSET:
++	case NVSW_REG_PS_ALARM_EVENT_OFFSET:
++	case NVSW_REG_PS_ALARM_MASK_OFFSET:
+ 	case NVSW_REG_CPLD8_PN_OFFSET:
+ 	case NVSW_REG_CPLD8_PN1_OFFSET:
+ 	case NVSW_REG_CPLD8_VER_OFFSET:
+@@ -405,6 +448,8 @@ static bool nvsw_volatile_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_LEAK_OFFSET:
+ 	case NVSW_REG_LEAK_EVENT_OFFSET:
+ 	case NVSW_REG_LEAK_MASK_OFFSET:
++	case NVSW_REG_CURRENT_TEMP_RO:
++	case NVSW_REG_SWITCH_IC_QTY:
+ 	case NVSW_REG_GP4_RO_OFFSET:
+ 	case NVSW_REG_GP5_RO_OFFSET:
+ 	case NVSW_REG_CPLD1_MVER_OFFSET:
+@@ -424,6 +469,14 @@ static bool nvsw_volatile_reg(struct device *dev, unsigned int reg)
+ 	case NVSW_REG_TACHO10_OFFSET:
+ 	case NVSW_REG_TACHO11_OFFSET:
+ 	case NVSW_REG_TACHO12_OFFSET:
++	case NVSW_REG_TACHO13_OFFSET:
++	case NVSW_REG_TACHO14_OFFSET:
++	case NVSW_REG_TACHO15_OFFSET:
++	case NVSW_REG_TACHO16_OFFSET:
++	case NVSW_REG_TACHO17_OFFSET:
++	case NVSW_REG_TACHO18_OFFSET:
++	case NVSW_REG_TACHO19_OFFSET:
++	case NVSW_REG_TACHO20_OFFSET:
+ 	case NVSW_REG_FAN_CAP1_OFFSET:
+ 	case NVSW_REG_FAN_DRW_CAP_OFFSET:
+ 	case NVSW_REG_TACHO_SPEED_OFFSET:
+diff --git a/drivers/platform/mellanox/nvsw-host-spc6.c b/drivers/platform/mellanox/nvsw-host-spc6.c
+index 0b771964..76e6f1ac 100644
+--- a/drivers/platform/mellanox/nvsw-host-spc6.c
++++ b/drivers/platform/mellanox/nvsw-host-spc6.c
+@@ -56,7 +56,9 @@ static struct mlxcpld_mux_plat_data *nvsw_host_mux_data[NVSW_MUX_MAX];
+ static struct i2c_board_info *nvsw_host_mux_brdinfo;
+ static struct mlxreg_core_platform_data *nvsw_led_data;
+ static struct mlxreg_core_platform_data *nvsw_regs_io_data;
++static struct mlxreg_core_platform_data *nvsw_fan_data;
+ static struct mlxreg_core_platform_data *nvsw_wd_data[NVSW_WD_MAX];
++static int (*nvsw_host_spc6_set_reg_default)(struct regmap *regmap);
+ static int mux_num;
+ static enum nvsw_core_hid_type nvsw_host_hid;
+ static struct platform_device *nvsw_host_dev;
+@@ -557,6 +559,365 @@ static struct mlxreg_core_platform_data nvsw_host_spc6_regs_io = {
+ 	.counter = ARRAY_SIZE(nvsw_host_spc6_regs_io_data),
+ };
+ 
++/* Platform register access data for HID186 */
++static struct mlxreg_core_data nvsw_host_spc6_hid186_regs_io_data[] = {
++	{
++		.label = "cpld1_version",
++		.reg = NVSW_REG_CPLD1_VER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld1_version_min",
++		.reg = NVSW_REG_CPLD1_MVER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld2_version",
++		.reg = NVSW_REG_CPLD2_VER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld2_version_min",
++		.reg = NVSW_REG_CPLD2_MVER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld3_version",
++		.reg = NVSW_REG_CPLD3_VER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld3_version_min",
++		.reg = NVSW_REG_CPLD3_MVER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld4_version",
++		.reg = NVSW_REG_CPLD4_VER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld4_version_min",
++		.reg = NVSW_REG_CPLD4_MVER_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpld1_pn",
++		.reg = NVSW_REG_CPLD1_PN_OFFSET,
++		.bit = GENMASK(15, 0),
++		.mode = 0444,
++		.regnum = 2,
++	},
++	{
++		.label = "cpld2_pn",
++		.reg = NVSW_REG_CPLD2_PN_OFFSET,
++		.bit = GENMASK(15, 0),
++		.mode = 0444,
++		.regnum = 2,
++	},
++	{
++		.label = "cpld3_pn",
++		.reg = NVSW_REG_CPLD3_PN_OFFSET,
++		.bit = GENMASK(15, 0),
++		.mode = 0444,
++		.regnum = 2,
++	},
++	{
++		.label = "cpld4_pn",
++		.reg = NVSW_REG_CPLD4_PN_OFFSET,
++		.bit = GENMASK(15, 0),
++		.mode = 0444,
++		.regnum = 2,
++	},
++	{
++		.label = "asic_reset",
++		.reg = NVSW_REG_RESET_GP2_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(3),
++		.mode = 0644,
++	},
++	{
++		.label = "reset_long_pb",
++		.reg = NVSW_REG_RESET_CAUSE_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(0),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_short_pb",
++		.reg = NVSW_REG_RESET_CAUSE_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(1),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_aux_pwr_or_reload",
++		.reg = NVSW_REG_RESET_CAUSE_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(2),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_swb_dc_dc_pwr_fail",
++		.reg = NVSW_REG_RESET_CAUSE_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(3),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_platform",
++		.reg = NVSW_REG_RESET_CAUSE_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(4),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_swb_wd",
++		.reg = NVSW_REG_RESET_CAUSE_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(6),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_asic_thermal",
++		.reg = NVSW_REG_RESET_CAUSE_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(7),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_soc",
++		.reg = NVSW_REG_RESET_CAUSE1_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(5),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_system",
++		.reg = NVSW_REG_RESET_CAUSE2_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(1),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_sw_pwr_off",
++		.reg = NVSW_REG_RESET_CAUSE2_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(2),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_cpu_thermal",
++		.reg = NVSW_REG_RESET_CAUSE2_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(3),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_ac_pwr_fail",
++		.reg = NVSW_REG_RESET_CAUSE2_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(6),
++		.mode = 0444,
++	},
++	{
++		.label = "reset_mgmt_pwr",
++		.reg = NVSW_REG_RESET_CAUSE2_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(7),
++		.mode = 0444,
++	},
++	{
++		.label = "fan_dir",
++		.reg = NVSW_REG_GP0_RO_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "cpu_mctp_ready",
++		.reg = NVSW_REG_GP0_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(1),
++		.mode = 0644,
++	},
++	{
++		.label = "cpu_shutdown_req",
++		.reg = NVSW_REG_GP0_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(2),
++		.mode = 0444,
++	},
++	{
++		.label = "vpd_wp",
++		.reg = NVSW_REG_GP0_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(3),
++		.mode = 0644,
++		.secured = 1,
++	},
++	{
++		.label = "pcie_asic_reset_dis",
++		.reg = NVSW_REG_GP0_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(4),
++		.mode = 0644,
++	},
++	{
++		.label = "cpu_power_off_ready",
++		.reg = NVSW_REG_GP0_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(6),
++		.mode = 0644,
++	},
++	{
++		.label = "pwr_converter_prog_en",
++		.reg = NVSW_REG_GP7_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(0),
++		.mode = 0644,
++	},
++	{
++		.label = "graceful_pwr_off",
++		.reg = NVSW_REG_GP7_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(3),
++		.mode = 0644,
++	},
++	{
++		.label = "pwr_cycle",
++		.reg = NVSW_REG_GP1_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(2),
++		.mode = 0244,
++	},
++	{
++		.label = "pwr_down",
++		.reg = NVSW_REG_GP1_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(3),
++		.mode = 0200,
++	},
++	{
++		.label = "aux_pwr_cycle",
++		.reg = NVSW_REG_GP1_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(4),
++		.mode = 0200,
++	},
++	{
++		.label = "bmc_to_cpu_ctrl",
++		.reg = NVSW_REG_GP1_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(5),
++		.mode = 0644,
++	},
++	{
++		.label = "uart_sel",
++		.reg = NVSW_REG_GP1_OFFSET,
++		.mask = NVSW_UART_SEL_MASK,
++		.bit = 7,
++		.mode = 0644,
++	},
++	{
++		.label = "psu1_on",
++		.reg = NVSW_REG_GP4_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(0),
++		.mode = 0200,
++	},
++	{
++		.label = "psu2_on",
++		.reg = NVSW_REG_GP4_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(1),
++		.mode = 0200,
++	},
++	{
++		.label = "psu3_on",
++		.reg = NVSW_REG_GP4_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(2),
++		.mode = 0200,
++	},
++	{
++		.label = "psu4_on",
++		.reg = NVSW_REG_GP4_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(3),
++		.mode = 0200,
++	},
++	{
++		.label = "jtag_enable",
++		.reg = NVSW_REG_FIELD_UPGRADE,
++		.mask = GENMASK(1, 0),
++		.bit = 1,
++		.mode = 0644,
++	},
++	{
++		.label = "jtag_cap",
++		.reg = NVSW_REG_FU_CAP_OFFSET,
++		.mask = NVSW_FU_CAP_MASK,
++		.bit = 1,
++		.mode = 0444,
++	},
++	{
++		.label = "asic_health",
++		.reg = NVSW_REG_ASIC1_HEALTH_OFFSET,
++		.mask = NVSW_ASIC_MASK,
++		.bit = 1,
++		.mode = 0444,
++	},
++	{
++		.label = "psu_status",
++		.reg = NVSW_REG_PS_2_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "psu_event",
++		.reg = NVSW_REG_PS_2_EVENT_OFFSET,
++		.mask = GENMASK(7, 0),
++		.bit = 1,
++		.mode = 0644,
++	},
++	{
++		.label = "psu_ac_status",
++		.reg = NVSW_REG_PS_AC_2_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "psu_ac_event",
++		.reg = NVSW_REG_PS_AC_2_EVENT_OFFSET,
++		.mask = GENMASK(7, 0),
++		.bit = 1,
++		.mode = 0644,
++	},
++	{
++		.label = "psu_dc_status",
++		.reg = NVSW_REG_PS_DC_OK_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "psu_dc_event",
++		.reg = NVSW_REG_PS_DC_OK_EVENT_OFFSET,
++		.mask = GENMASK(7, 0),
++		.bit = 1,
++		.mode = 0644,
++	},
++	{
++		.label = "fan_status",
++		.reg = NVSW_REG_FAN_OFFSET,
++		.bit = GENMASK(7, 0),
++		.mode = 0444,
++	},
++	{
++		.label = "fan_event",
++		.reg = NVSW_REG_FAN_EVENT_OFFSET,
++		.mask = GENMASK(7, 0),
++		.bit = 1,
++		.mode = 0644,
++	},
++	{
++		.label = "asic_pg_fail",
++		.reg = NVSW_REG_GP4_RO_OFFSET,
++		.mask = GENMASK(7, 0) & ~BIT(7),
++		.mode = 0444,
++	},
++	{
++		.label = "spi_chnl_select",
++		.reg = NVSW_REG_SPI_CHNL_SELECT,
++		.mask = GENMASK(7, 0),
++		.bit = 1,
++		.mode = 0644,
++	},
++};
++
++static struct mlxreg_core_platform_data nvsw_host_spc6_hid186_regs_io = {
++	.data = nvsw_host_spc6_hid186_regs_io_data,
++	.counter = ARRAY_SIZE(nvsw_host_spc6_hid186_regs_io_data),
++};
++
+ /* Platform led data */
+ static struct mlxreg_core_data nvsw_host_spc6_lc_led_data[] = {
+ 	{
+@@ -591,6 +952,121 @@ static struct mlxreg_core_platform_data nvsw_host_spc6_lc_led = {
+ 	.counter = ARRAY_SIZE(nvsw_host_spc6_lc_led_data),
+ };
+ 
++
++/* Platform led data for HID186 */
++static struct mlxreg_core_data nvsw_host_spc6_hid186_led_data[] = {
++	{
++		.label = "status:green",
++		.reg = NVSW_REG_LED1_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++	},
++	{
++		.label = "status:amber",
++		.reg = NVSW_REG_LED1_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++	},
++	{
++		.label = "psu:green",
++		.reg = NVSW_REG_LED1_OFFSET,
++		.mask = NVSW_LED_HI_NIBBLE_MASK,
++	},
++	{
++		.label = "psu:amber",
++		.reg = NVSW_REG_LED1_OFFSET,
++		.mask = NVSW_LED_HI_NIBBLE_MASK,
++	},
++	{
++		.label = "fan:green",
++		.reg = NVSW_REG_LED6_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++	},
++	{
++		.label = "fan:amber",
++		.reg = NVSW_REG_LED6_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++	},
++	{
++		.label = "uid:blue",
++		.reg = NVSW_REG_LED5_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++	},
++	{
++		.label = "fan1:green",
++		.reg = NVSW_REG_LED2_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 1,
++	},
++	{
++		.label = "fan1:orange",
++		.reg = NVSW_REG_LED2_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 1,
++	},
++	{
++		.label = "fan2:green",
++		.reg = NVSW_REG_LED2_OFFSET,
++		.mask = NVSW_LED_HI_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 2,
++	},
++	{
++		.label = "fan2:orange",
++		.reg = NVSW_REG_LED2_OFFSET,
++		.mask = NVSW_LED_HI_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 2,
++	},
++	{
++		.label = "fan3:green",
++		.reg = NVSW_REG_LED3_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 3,
++	},
++	{
++		.label = "fan3:orange",
++		.reg = NVSW_REG_LED3_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 3,
++	},
++	{
++		.label = "fan4:green",
++		.reg = NVSW_REG_LED3_OFFSET,
++		.mask = NVSW_LED_HI_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 4,
++	},
++	{
++		.label = "fan4:orange",
++		.reg = NVSW_REG_LED3_OFFSET,
++		.mask = NVSW_LED_HI_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 4,
++	},
++	{
++		.label = "fan5:green",
++		.reg = NVSW_REG_LED4_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 5,
++	},
++	{
++		.label = "fan5:orange",
++		.reg = NVSW_REG_LED4_OFFSET,
++		.mask = NVSW_LED_LO_NIBBLE_MASK,
++		.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++		.slot = 5,
++	},
++};
++
++static struct mlxreg_core_platform_data nvsw_host_spc6_hid186_led = {
++	.data = nvsw_host_spc6_hid186_led_data,
++	.counter = ARRAY_SIZE(nvsw_host_spc6_hid186_led_data),
++};
++
+ /* Watchdog platform data */
+ static struct mlxreg_core_data nvsw_host_spc6_wd_main_regs[] = {
+ 	{
+@@ -665,6 +1141,105 @@ static struct mlxreg_core_platform_data nvsw_host_spc6_wd_set[] = {
+ 	},
+ };
+ 
++/* Platform fan data */
++static struct mlxreg_core_data nvsw_host_spc6_hid186_fan[] = {
++	{
++		.label = "pwm1",
++		.reg = NVSW_REG_PWM1_OFFSET,
++	},
++	{
++		.label = "tacho1",
++		.reg = NVSW_REG_TACHO1_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 1,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho2",
++		.reg = NVSW_REG_TACHO2_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 2,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho3",
++		.reg = NVSW_REG_TACHO3_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 3,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho4",
++		.reg = NVSW_REG_TACHO4_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 4,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho5",
++		.reg = NVSW_REG_TACHO5_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 5,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho6",
++		.reg = NVSW_REG_TACHO6_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 6,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho7",
++		.reg = NVSW_REG_TACHO7_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 7,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho8",
++		.reg = NVSW_REG_TACHO8_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 8,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho9",
++		.reg = NVSW_REG_TACHO9_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 9,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "tacho10",
++		.reg = NVSW_REG_TACHO10_OFFSET,
++		.mask = GENMASK(7, 0),
++		.capability = NVSW_REG_FAN_CAP1_OFFSET,
++		.slot = 10,
++		.reg_prsnt = NVSW_REG_FAN_OFFSET,
++	},
++	{
++		.label = "conf",
++		.capability = NVSW_REG_TACHO_SPEED_OFFSET,
++	},
++};
++
++static struct mlxreg_core_platform_data nvsw_host_spc6_hid186_fan_data = {
++	.data = nvsw_host_spc6_hid186_fan,
++	.counter = ARRAY_SIZE(nvsw_host_spc6_hid186_fan),
++	.capability = NVSW_REG_FAN_DRW_CAP_OFFSET,
++	.version = 1,
++};
++
+ /* Mux init/exit callbacks. */
+ static int nvsw_host_spc6_mux_topology_init(struct nvsw_core *nvsw_core)
+ {
+@@ -708,18 +1283,43 @@ static void nvsw_host_spc6_mux_topology_exit(struct nvsw_core *nvsw_core)
+ 	}
+ }
+ 
++/* Callback to set initial values for specific registers. */
++static int nvsw_host_spc6_hid186_set_reg_default(struct regmap *regmap)
++{
++       u32 regval;
++       int err;
++
++       err = regmap_read(regmap, NVSW_REG_GP0_OFFSET, &regval);
++       if (err)
++               return err;
++
++       return regmap_write(regmap, NVSW_REG_GP0_OFFSET, regval & ~NVSW_CPLD_FAN_CONTROL_EN_MASK);
++}
++
+ static int __init nvsw_host_dmi_spc6_switch_matched(const struct dmi_system_id *dmi)
+ {
++	const char *sku;
+ 	int i;
+ 
++	sku = dmi_get_system_info(DMI_PRODUCT_SKU);
++
+ 	/* Set system configuration. */
+ 	nvsw_host_hid = HID193;
+ 	mux_num = ARRAY_SIZE(nvsw_host_spc6_mux_data);
+ 	for (i = 0; i < mux_num; i++)
+ 		nvsw_host_mux_data[i] = &nvsw_host_spc6_mux_data[i];
+ 	nvsw_host_mux_brdinfo = &nvsw_host_spc6_mux_brdinfo;
+-	nvsw_led_data = &nvsw_host_spc6_lc_led;
+-	nvsw_regs_io_data = &nvsw_host_spc6_regs_io;
++
++	if (sku && !strcmp(sku, "HI186")) {
++		nvsw_regs_io_data = &nvsw_host_spc6_hid186_regs_io;
++		nvsw_fan_data = &nvsw_host_spc6_hid186_fan_data;
++		nvsw_led_data = &nvsw_host_spc6_hid186_led;
++		nvsw_host_spc6_set_reg_default = nvsw_host_spc6_hid186_set_reg_default;
++	} else {
++		nvsw_regs_io_data = &nvsw_host_spc6_regs_io;
++		nvsw_led_data = &nvsw_host_spc6_lc_led;
++	}
++
+ 	for (i = 0; i < ARRAY_SIZE(nvsw_host_spc6_wd_set); i++)
+ 		nvsw_wd_data[i] = &nvsw_host_spc6_wd_set[i];
+ 
+@@ -734,6 +1334,13 @@ static const struct dmi_system_id nvsw_host_dmi_table[] __initconst = {
+ 			DMI_EXACT_MATCH(DMI_PRODUCT_SKU, "HI193"),
+ 		},
+ 	},
++	{
++		.callback = nvsw_host_dmi_spc6_switch_matched,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_NAME, "VMOD0025"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_SKU, "HI186"),
++		},
++	},
+ 	{
+ 		.callback = nvsw_host_dmi_spc6_switch_matched,
+ 		.matches = {
+@@ -817,8 +1424,10 @@ static int nvsw_host_probe(struct platform_device *pdev)
+ 		nvsw_core->wd_data[i] = nvsw_wd_data[i];
+ 	nvsw_core->regio_data = nvsw_regs_io_data;
+ 	nvsw_core->led_data = nvsw_led_data;
++	nvsw_core->fan_data = nvsw_fan_data;
+ 	nvsw_core->mux_init = nvsw_host_spc6_mux_topology_init;
+ 	nvsw_core->mux_exit = nvsw_host_spc6_mux_topology_exit;
++	nvsw_core->set_reg_default = nvsw_host_spc6_set_reg_default;
+ 	platform_set_drvdata(pdev, nvsw_core);
+ 
+ 	err = nvsw_core_init(nvsw_core);
+diff --git a/drivers/platform/mellanox/nvsw.h b/drivers/platform/mellanox/nvsw.h
+index c81eeb33..b449003c 100644
+--- a/drivers/platform/mellanox/nvsw.h
++++ b/drivers/platform/mellanox/nvsw.h
+@@ -38,6 +38,9 @@
+ #define NVSW_REG_RESET_CAUSE1_OFFSET	0x251e
+ #define NVSW_REG_RESET_CAUSE2_OFFSET	0x251f
+ #define NVSW_REG_LED1_OFFSET		0x2520
++#define NVSW_REG_LED2_OFFSET		0x2521
++#define NVSW_REG_LED3_OFFSET		0x2522
++#define NVSW_REG_LED4_OFFSET		0x2523
+ #define NVSW_REG_LED5_OFFSET		0x2524
+ #define NVSW_REG_LED6_OFFSET		0x2525
+ #define NVSW_REG_LED7_OFFSET		0x2526
+@@ -86,12 +89,21 @@
+ #define NVSW_REG_VR1_ALERT_OFFSET	0x2558
+ #define NVSW_REG_VR1_ALERT_EVENT_OFFSET	0x2559
+ #define NVSW_REG_VR1_ALERT_MASK_OFFSET	0x255a
++#define NVSW_REG_PS_2_OFFSET			0x255b
++#define NVSW_REG_PS_2_EVENT_OFFSET	0x255c
++#define NVSW_REG_PS_2_MASK_OFFSET	0x255d
+ #define NVSW_REG_VR2_ALERT_OFFSET	0x255e
+ #define NVSW_REG_VR2_ALERT_EVENT_OFFSET	0x255f
+ #define NVSW_REG_VR2_ALERT_MASK_OFFSET	0x2560
++#define NVSW_REG_PS_AC_2_OFFSET	0x2561
++#define NVSW_REG_PS_AC_2_EVENT_OFFSET	0x2562
++#define NVSW_REG_PS_AC_2_MASK_OFFSET	0x2563
+ #define NVSW_REG_PS_DC_OK_OFFSET	0x2567
+ #define NVSW_REG_PS_DC_OK_EVENT_OFFSET	0x2568
+ #define NVSW_REG_PS_DC_OK_MASK_OFFSET	0x2569
++#define NVSW_REG_PS_ALARM_OFFSET	0x256d
++#define NVSW_REG_PS_ALARM_EVENT_OFFSET	0x256e
++#define NVSW_REG_PS_ALARM_MASK_OFFSET	0x256f
+ #define NVSW_REG_CPLD8_PN_OFFSET	0x2573
+ #define NVSW_REG_CPLD8_PN1_OFFSET	0x2574
+ #define NVSW_REG_PG3_OFFSET		0x2576
+@@ -132,6 +144,10 @@
+ #define NVSW_REG_LEAK_OFFSET		0x25af
+ #define NVSW_REG_LEAK_EVENT_OFFSET	0x25b0
+ #define NVSW_REG_LEAK_MASK_OFFSET	0x25b1
++#define NVSW_REG_TACHO19_OFFSET		0x25b4
++#define NVSW_REG_TACHO20_OFFSET		0x25b5
++#define NVSW_REG_TACHO17_OFFSET		0x25ba
++#define NVSW_REG_TACHO18_OFFSET		0x25bb
+ #define NVSW_REG_CURRENT_TEMP_RO	0x25c0
+ #define NVSW_REG_SWITCH_IC_QTY		0x25c1
+ #define NVSW_REG_GP4_RO_OFFSET		0x25c2
+@@ -174,6 +190,8 @@
+ #define NVSW_REG_TACHO10_OFFSET		0x25ee
+ #define NVSW_REG_TACHO11_OFFSET		0x25ef
+ #define NVSW_REG_TACHO12_OFFSET		0x25f0
++#define NVSW_REG_TACHO13_OFFSET		0x25f1
++#define NVSW_REG_TACHO14_OFFSET		0x25f2
+ #define NVSW_REG_FAN_CAP1_OFFSET	0x25f5
+ #define NVSW_REG_FAN_DRW_CAP_OFFSET	0x25f7
+ #define NVSW_REG_TACHO_SPEED_OFFSET	0x25f8
+@@ -181,6 +199,9 @@
+ #define NVSW_REG_CONFIG1_OFFSET		0x25fb
+ #define NVSW_REG_CONFIG2_OFFSET		0x25fc
+ #define NVSW_REG_CONFIG3_OFFSET		0x25fd
++#define NVSW_REG_TACHO15_OFFSET		0x25fe
++#define NVSW_REG_TACHO16_OFFSET		0x25ff
++
+ #define NVSW_REG_MIN			0x2500
+ #define NVSW_REG_MAX			0x26ff
+ 
+@@ -233,6 +254,7 @@
+ #define NVSW_I2C_CAP_BIT		0x04
+ #define NVSW_I2C_CAP_MASK		GENMASK(5, NVSW_I2C_CAP_BIT)
+ #define NVSW_I2C_TRAN_END_L		BIT(5)
++#define NVSW_CPLD_FAN_CONTROL_EN_MASK          BIT(0)
+ 
+ #define NVSW_NR_NONE			-1
+ #define NVSW_MUX_MAX			2
+-- 
+2.47.3
+

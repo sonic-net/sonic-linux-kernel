@@ -56,11 +56,10 @@ i2c_dev_list_lock, which serialises the lookup against a parallel
 insertion, and let the loser return -EBUSY.  i2cdev_attach_adapter()
 already ignores get_free_i2c_dev() failures, so it just backs off.
 
+Upstream-Status: Pending
 Fixes: 9ea3e941d161 ("i2c-dev: Use standard bus notification mechanism")
 Cc: stable@vger.kernel.org
 Signed-off-by: Felix Radensky <fradensky@nvidia.com>
-
-Upstream-Status: Pending
 ---
  drivers/i2c/i2c-dev.c | 9 ++++++++-
  1 file changed, 8 insertions(+), 1 deletion(-)
