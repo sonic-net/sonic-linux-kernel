@@ -1,0 +1,31 @@
+From: tianyu <tianyu@arista.com>
+Subject: [PATCH] hwmon: (pmbus) fix negative direct-format rounding
+
+The direct-format conversion adds five before dividing by ten, including
+for negative values. Signed division truncates towards zero, so an exact
+-5000 millidegree request becomes -4 instead of -5 with m=1, b=0, R=0.
+
+Use a rounding adjustment with the same sign as the value. This preserves
+positive conversion and prevents negative thresholds from moving towards
+zero on each write.
+
+Signed-off-by: tianyu <tianyu@arista.com>
+---
+ drivers/hwmon/pmbus/pmbus_core.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/hwmon/pmbus/pmbus_core.c b/drivers/hwmon/pmbus/pmbus_core.c
+--- a/drivers/hwmon/pmbus/pmbus_core.c
++++ b/drivers/hwmon/pmbus/pmbus_core.c
+@@ -1076,9 +1076,10 @@ static u16 pmbus_data2reg_direct(struct pmbus_data *data,
+ 		R--;
+ 	}
+ 	while (R < 0) {
+-		val = div_s64(val + 5LL, 10L);  /* round closest */
++		/* Round negative and positive values symmetrically. */
++		val = div_s64(val + (val < 0 ? -5LL : 5LL), 10L);
+ 		R++;
+ 	}
+ 
+ 	return (u16)clamp_val(val, S16_MIN, S16_MAX);
+ }
