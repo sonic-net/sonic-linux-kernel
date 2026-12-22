@@ -4,13 +4,19 @@ Date: Tue, 10 Feb 2026 15:29:17 +0200
 Subject: [PATCH] hwmon: (pmbus/xdpe1a2g7b) Add support for XDPE1A2G7B/5B
  devices
 
+Add XDPE1A2G7C to the supported devices. It has the same dual loop
+topology, PMBus command set and telemetry formats as XDPE1A2G7B, so
+only the device identifiers are needed.
+
+Upstream-Status: Inappropriate [downstream]
+Signed-off-by: Vasily Vityukov <vvityukov@nvidia.com>
 ---
  drivers/hwmon/pmbus/Kconfig      |   9 +++
  drivers/hwmon/pmbus/Makefile     |   1 +
  drivers/hwmon/pmbus/pmbus.h      |   2 +-
  drivers/hwmon/pmbus/pmbus_core.c |   4 ++
- drivers/hwmon/pmbus/xdpe1a2g7b.c | 116 +++++++++++++++++++++++++++++++
- 5 files changed, 131 insertions(+), 1 deletion(-)
+ drivers/hwmon/pmbus/xdpe1a2g7b.c | 118 +++++++++++++++++++++++++++++++
+ 5 files changed, 133 insertions(+), 1 deletion(-)
  create mode 100644 drivers/hwmon/pmbus/xdpe1a2g7b.c
 
 diff --git a/drivers/hwmon/pmbus/Kconfig b/drivers/hwmon/pmbus/Kconfig
@@ -74,14 +80,14 @@ index 943118e5d3a8..dfab7f5506d5 100644
  }
 diff --git a/drivers/hwmon/pmbus/xdpe1a2g7b.c b/drivers/hwmon/pmbus/xdpe1a2g7b.c
 new file mode 100644
-index 000000000000..8bd0ba0abb72
+index 000000000000..3067fbb79a22
 --- /dev/null
 +++ b/drivers/hwmon/pmbus/xdpe1a2g7b.c
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,118 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
-+ * Hardware monitoring driver for Infineon Multi-phase Digital XDPE1A2G7B
-+ * and XDPE1A2G5B Controllers
++ * Hardware monitoring driver for Infineon Multi-phase Digital XDPE1A2G7B,
++ * XDPE1A2G7C and XDPE1A2G5B Controllers
 + *
 + * Copyright (c) 2026 Infineon Technologies. All rights reserved.
 + */
@@ -166,6 +172,7 @@ index 000000000000..8bd0ba0abb72
 +}
 +
 +static const struct i2c_device_id xdpe1a2g7b_id[] = { { "xdpe1a2g7b" },
++						      { "xdpe1a2g7c" },
 +						      { "xdpe1a2g5b" },
 +						      {} };
 +
@@ -173,6 +180,7 @@ index 000000000000..8bd0ba0abb72
 +
 +static const struct of_device_id __maybe_unused xdpe1a2g7b_of_match[] = {
 +	{ .compatible = "infineon,xdpe1a2g7b" },
++	{ .compatible = "infineon,xdpe1a2g7c" },
 +	{ .compatible = "infineon,xdpe1a2g5b" },
 +	{}
 +};
@@ -191,7 +199,7 @@ index 000000000000..8bd0ba0abb72
 +module_i2c_driver(xdpe1a2g7b_driver);
 +
 +MODULE_AUTHOR("Ashish Yadav <ashish.yadav@infineon.com>");
-+MODULE_DESCRIPTION("PMBus driver for Infineon XDPE1A2G7B/5B");
++MODULE_DESCRIPTION("PMBus driver for Infineon XDPE1A2G7B/7C/5B");
 +MODULE_LICENSE("GPL");
 +MODULE_IMPORT_NS(PMBUS);
 -- 

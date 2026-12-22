@@ -31,10 +31,8 @@ threshold selector whenever the limit is requested, and mark the
 registers with pmbus_set_update() so inX_crit and inX_lcrit do not go
 stale.
 
-Signed-off-by: Vadim Pasternak <vadimp@nvidia.com>
-
 Upstream-Status: Pending
-
+Signed-off-by: Vadim Pasternak <vadimp@nvidia.com>
 ---
  drivers/hwmon/pmbus/Kconfig  |  10 ++
  drivers/hwmon/pmbus/Makefile |   1 +

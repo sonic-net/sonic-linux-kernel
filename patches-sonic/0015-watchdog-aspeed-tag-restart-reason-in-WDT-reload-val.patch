@@ -1,0 +1,240 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sergejs Hatinecs <shatinecs@nvidia.com>
+Date: Thu, 19 Nov 2026 21:00:00 +0200
+Subject: [PATCH 6.12 1/1] watchdog: aspeed: tag restart reason in WDT reload value
+
+The restart handler resets the SoC by letting the watchdog expire after
+128ms, so the SCU reset event log looks the same for a user reboot, a
+kernel panic and an emergency restart (e.g. sysrq-b).
+
+WDT_RELOAD_VALUE is not reset by the SoC reset, so add a small tag to the
+restart timeout:
+
+  0x0001f400  reboot     kernel_restart() (reboot notifiers ran)
+  0x0001f401  panic      panic() -> emergency_restart()
+  0x0001f402  emergency  emergency_restart() without panic
+
+The reload value is read at probe, before a running watchdog is
+reprogrammed, and the reason is exported as
+/sys/class/watchdog/watchdogN/last_restart.
+
+The reload value also survives resets this watchdog did not cause, and
+probe clears the watchdog's bits in the SCU reset event log, so the reason
+is decoded only when bootstatus has WDIOF_CARDRESET:
+
+  reboot | panic | emergency  this watchdog reset the SoC, tagged restart
+  watchdog                    this watchdog reset the SoC outside the
+                              restart handler (expiry, U-Boot reset)
+  none                        this watchdog did not cause the last reset
+  unknown                     the SCU reset event log could not be read
+
+The tagging was only validated on NVIDIA AST2700 boards, so it is enabled
+per watchdog node with the aspeed,restart-reason-tag DT property. Nodes
+without it keep the plain 128ms restart and get no last_restart attribute.
+
+Upstream-Status: Inappropriate [embedded specific]
+Suggested-by: Oleksandr Ivantsiv <oivantsiv@nvidia.com>
+Signed-off-by: Sergejs Hatinecs <shatinecs@nvidia.com>
+Signed-off-by: Dvir Zaguri <dzaguri@nvidia.com>
+---
+ drivers/watchdog/aspeed_wdt.c | 124 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 123 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/watchdog/aspeed_wdt.c b/drivers/watchdog/aspeed_wdt.c
+index 12ac8387b..4b5803927 100644
+--- a/drivers/watchdog/aspeed_wdt.c
++++ b/drivers/watchdog/aspeed_wdt.c
+@@ -15,7 +15,9 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_irq.h>
++#include <linux/panic_notifier.h>
+ #include <linux/platform_device.h>
++#include <linux/reboot.h>
+ #include <linux/regmap.h>
+ #include <linux/watchdog.h>
+ 
+@@ -44,6 +46,12 @@ struct aspeed_wdt {
+ 	void __iomem		*base;
+ 	u32			ctrl;
+ 	const struct aspeed_wdt_config *cfg;
++	struct notifier_block	reboot_nb;
++	struct notifier_block	panic_nb;
++	bool			reboot_prepared;
++	bool			panicked;
++	bool			restart_tag;
++	u32			boot_reload;
+ };
+ 
+ static void wdt_writel_normal(u32 val, void __iomem *addr);
+@@ -174,6 +182,16 @@ MODULE_DEVICE_TABLE(of, aspeed_wdt_of_table);
+ #define WDT_DEFAULT_TIMEOUT	30
+ #define WDT_RATE_1MHZ		1000000
+ 
++/*
++ * WDT_RELOAD_VALUE is not reset by the SoC reset the restart handler triggers,
++ * so a small tag added to the 128ms restart timeout tells the next boot why
++ * the kernel reset the SoC. The tag is at most a few microseconds.
++ */
++#define WDT_RESTART_RELOAD		(128 * WDT_RATE_1MHZ / 1000)
++#define WDT_RESTART_TAG_REBOOT		0
++#define WDT_RESTART_TAG_PANIC		1
++#define WDT_RESTART_TAG_EMERGENCY	2
++
+ static void wdt_writel_normal(u32 val, void __iomem *addr)
+ {
+ 	writel(val, addr);
+@@ -264,10 +282,49 @@ static int aspeed_wdt_set_pretimeout(struct watchdog_device *wdd,
+ 	return 0;
+ }
+ 
++static int aspeed_wdt_reboot_notify(struct notifier_block *nb,
++				    unsigned long code, void *data)
++{
++	struct aspeed_wdt *wdt = container_of(nb, struct aspeed_wdt, reboot_nb);
++
++	if (code == SYS_RESTART)
++		wdt->reboot_prepared = true;
++
++	return NOTIFY_DONE;
++}
++
++static int aspeed_wdt_panic_notify(struct notifier_block *nb,
++				   unsigned long code, void *data)
++{
++	struct aspeed_wdt *wdt = container_of(nb, struct aspeed_wdt, panic_nb);
++
++	wdt->panicked = true;
++
++	return NOTIFY_DONE;
++}
++
++static void aspeed_wdt_unregister_panic_nb(void *data)
++{
++	struct aspeed_wdt *wdt = data;
++
++	atomic_notifier_chain_unregister(&panic_notifier_list, &wdt->panic_nb);
++}
++
+ static int aspeed_wdt_restart(struct watchdog_device *wdd,
+ 			      unsigned long action, void *data)
+ {
+ 	struct aspeed_wdt *wdt = to_aspeed_wdt(wdd);
++	u32 tag = 0;
++
++	/* kernel_restart() runs the reboot notifiers, emergency_restart() does not */
++	if (wdt->restart_tag) {
++		if (wdt->panicked)
++			tag = WDT_RESTART_TAG_PANIC;
++		else if (wdt->reboot_prepared)
++			tag = WDT_RESTART_TAG_REBOOT;
++		else
++			tag = WDT_RESTART_TAG_EMERGENCY;
++	}
+ 
+ 	wdt->ctrl &= ~WDT_CTRL_BOOT_SECONDARY;
+ 	/* AST2700: set DRAM controller reset in WDT_RESET_MASK1 before SoC reset
+@@ -291,7 +348,7 @@ static int aspeed_wdt_restart(struct watchdog_device *wdd,
+ 		mdelay(1);
+ 	}
+ 
+-	aspeed_wdt_enable(wdt, 128 * WDT_RATE_1MHZ / 1000);
++	aspeed_wdt_enable(wdt, WDT_RESTART_RELOAD + tag);
+ 
+ 	mdelay(1000);
+ 
+@@ -396,12 +453,51 @@ static ssize_t access_cs0_store(struct device *dev,
+  */
+ static DEVICE_ATTR_RW(access_cs0);
+ 
++/*
++ * The reload value survives resets this watchdog did not cause, so it is only
++ * decoded when the SCU reset event log (bootstatus, read and cleared at probe)
++ * shows that this watchdog reset the SoC.
++ */
++static const char *aspeed_wdt_restart_reason(struct aspeed_wdt *wdt)
++{
++	if (wdt->wdd.bootstatus == (unsigned int)WDIOS_UNKNOWN)
++		return "unknown";
++	if (!(wdt->wdd.bootstatus & WDIOF_CARDRESET))
++		return "none";
++
++	switch (wdt->boot_reload) {
++	case WDT_RESTART_RELOAD + WDT_RESTART_TAG_REBOOT:
++		return "reboot";
++	case WDT_RESTART_RELOAD + WDT_RESTART_TAG_PANIC:
++		return "panic";
++	case WDT_RESTART_RELOAD + WDT_RESTART_TAG_EMERGENCY:
++		return "emergency";
++	default:
++		return "watchdog";
++	}
++}
++
++static ssize_t last_restart_show(struct device *dev,
++				 struct device_attribute *attr, char *buf)
++{
++	struct aspeed_wdt *wdt = to_aspeed_wdt(dev_get_drvdata(dev));
++
++	return sysfs_emit(buf, "%s\n", aspeed_wdt_restart_reason(wdt));
++}
++static DEVICE_ATTR_RO(last_restart);
++
+ static struct attribute *bswitch_attrs[] = {
+ 	&dev_attr_access_cs0.attr,
+ 	NULL
+ };
+ ATTRIBUTE_GROUPS(bswitch);
+ 
++static struct attribute *restart_attrs[] = {
++	&dev_attr_last_restart.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(restart);
++
+ static const struct watchdog_ops aspeed_wdt_ops = {
+ 	.start		= aspeed_wdt_start,
+ 	.stop		= aspeed_wdt_stop,
+@@ -467,6 +563,29 @@ static int aspeed_wdt_probe(struct platform_device *pdev)
+ 	if (IS_ERR(wdt->base))
+ 		return PTR_ERR(wdt->base);
+ 
++	/*
++	 * Restart tagging is only validated on NVIDIA AST2700 boards; other
++	 * AST2700 users opt in with "aspeed,restart-reason-tag" in their DTS.
++	 */
++	if (of_device_is_compatible(np, "aspeed,ast2700-wdt") &&
++	    of_property_read_bool(np, "aspeed,restart-reason-tag")) {
++		wdt->restart_tag = true;
++
++		/* Must be read before aspeed_wdt_start() reprograms a running watchdog */
++		wdt->boot_reload = readl(wdt->base + WDT_RELOAD_VALUE);
++
++		wdt->reboot_nb.notifier_call = aspeed_wdt_reboot_notify;
++		ret = devm_register_reboot_notifier(dev, &wdt->reboot_nb);
++		if (ret)
++			return ret;
++
++		wdt->panic_nb.notifier_call = aspeed_wdt_panic_notify;
++		atomic_notifier_chain_register(&panic_notifier_list, &wdt->panic_nb);
++		ret = devm_add_action_or_reset(dev, aspeed_wdt_unregister_panic_nb, wdt);
++		if (ret)
++			return ret;
++	}
++
+ 	wdt->wdd.info = &aspeed_wdt_info;
+ 
+ 	if (wdt->cfg->irq_mask) {
+@@ -601,6 +720,9 @@ static int aspeed_wdt_probe(struct platform_device *pdev)
+ 
+ 	aspeed_wdt_update_bootstatus(pdev, wdt);
+ 
++	if (wdt->restart_tag)
++		wdt->wdd.groups = restart_groups;
++
+ 	status = readl(wdt->base + WDT_TIMEOUT_STATUS);
+ 	if (status & WDT_TIMEOUT_STATUS_BOOT_SECONDARY) {
+ 		if (of_device_is_compatible(np, "aspeed,ast2400-wdt") ||
+-- 
+2.47.3
+
