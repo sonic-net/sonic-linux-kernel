@@ -29,6 +29,7 @@ driver-i2c-bus-intel-ismt-add-delay-param.patch
 #driver-hwmon-pmbus-dni_dps460-add-status-attributes.patch # TODO: disabling for depedency
 #driver-hwmon-pmbus-dps1900.patch # TODO: build failure
 #driver-hwmon-pmbus-dps200.patch # TODO: disabling for dependency
+pmbus-fix-negative-direct-rounding.patch
 driver-support-optoe.patch
 driver-support-optoe-EOF_fix.patch
 driver-support-optoe-chunk-offset-fix.patch
