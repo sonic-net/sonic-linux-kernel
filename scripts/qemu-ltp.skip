@@ -1,0 +1,8 @@
+# LTP tests skipped by scripts/qemu-ltp.sh (kirk regex, one per line). Say why for each entry.
+
+# Needs IPV6_ADDRFORM, which the fix for CVE-2026-143466 removes from the kernel. LTP cad6177fa455 reports that
+# as a skip: drop this once LTP_VERSION in qemu-ltp.sh includes it.
+^connect02$
+
+# Runtime: race reproducers and stress loops that take 2.5 to 8.5 minutes each even with KVM.
+^(fork13|writev03|bind06|setsockopt06|pty03|pty06|pty07)$
