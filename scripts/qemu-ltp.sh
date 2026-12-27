@@ -1,7 +1,7 @@
 #!/bin/bash
 # Boot a linux-image .deb in QEMU on a Debian rootfs and run an LTP subset.
 # Usage: sudo scripts/qemu-ltp.sh <linux-image-*.deb> [outdir]
-# Needs root (mmdebstrap), mmdebstrap, qemu-system-x86, e2fsprogs >= 1.47.1.
+# Needs root (mmdebstrap), mmdebstrap, qemu-system-x86, e2fsprogs >= 1.47.1 and libarchive (mkfs.ext4 -d <tar>).
 set -euo pipefail
 
 DEB=$(realpath "$1")

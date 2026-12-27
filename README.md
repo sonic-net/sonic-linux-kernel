@@ -99,7 +99,7 @@ does not change repository settings or deploy/update any external app.
 
 The Azure pipeline boots the amd64 kernel in QEMU and runs a subset of the [Linux Test Project](https://github.com/linux-test-project/ltp) against it, using KVM when `/dev/kvm` is available and TCG otherwise. The same script runs locally on a Debian trixie host (or in the sonic-slave-trixie container started with `--privileged`):
 
-    sudo apt-get install mmdebstrap qemu-system-x86
+    sudo apt-get install mmdebstrap qemu-system-x86 libarchive13t64
     sudo scripts/qemu-ltp.sh linux-image-<version>-amd64-unsigned_<version>_amd64.deb ltp-results
 
 The tests that run are selected in `scripts/qemu-ltp.tests`. Skipped tests are listed, each with the reason, in `scripts/qemu-ltp.skip`.
