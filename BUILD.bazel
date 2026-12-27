@@ -13,6 +13,7 @@ _KERNEL_SOURCES = glob([
     "patches-sonic/**",
 ]) + [
     "Makefile",
+    "kernel-version.mk",
     "manage-config",
     "//tools/bazel:kernel_arch.py",
     "//tools/bazel:stage_kernel.py",
