@@ -147,7 +147,7 @@ def source_tree_sha256(inventory):
 
 
 def checkout_source_identity(checkout):
-    files = [checkout / name for name in ("Makefile", "manage-config", *EXTRA_SOURCES)]
+    files = [checkout / name for name in ("Makefile", "kernel-version.mk", "manage-config", *EXTRA_SOURCES)]
     for directory in ("config.local", "patches-debian", "patches-sonic"):
         files.extend(path for path in (checkout / directory).rglob("*") if path.is_file())
     return source_tree_sha256(source_inventory([
