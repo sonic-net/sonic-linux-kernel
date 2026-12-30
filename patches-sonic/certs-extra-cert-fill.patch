@@ -8,6 +8,7 @@ bigger. The header, which the inserted certificate also overwrites, lets a tool 
 its counters in the decompressed payload without System.map: magic, size, then the offsets of
 system_extra_cert_used and system_certificate_list_size from system_extra_cert.
 
+Signed-off-by: Antonio Hui <antonio@nexthop.ai>
 ---
 --- a/certs/system_certificates.S
 +++ b/certs/system_certificates.S

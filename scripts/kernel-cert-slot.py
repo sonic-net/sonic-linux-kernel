@@ -10,7 +10,7 @@ later, and the header locates the space and its counters (no System.map needed).
       Decompresses the payload, writes the certs into the space after the compiled-in list and
       updates system_extra_cert_used and system_certificate_list_size, as scripts/insert-sys-cert
       does, recompresses it with kbuild's settings (never bigger, as the fill didn't compress),
-      zero-pads it to the linked length, recomputes the bzImage CRC, and checks the result.
+      zero-pads it to the linked length, updates the bzImage CRC if there is one, and checks the result.
 
   check <vmlinuz> <certs.pem>  after signing: fails unless the payload has those certs inserted
 """
@@ -86,6 +86,16 @@ def payload(img):
     return a, n
 
 
+def signed(img):
+    """Whether the image has an EFI signature, i.e. its PE header's certificate table entry is set."""
+    pe = struct.unpack_from("<I", img, 0x3C)[0]
+    if img[pe:pe + 4] != b"PE\0\0":
+        return False  # no EFI stub
+    opt = pe + 4 + 20  # optional header: after the PE signature and the COFF header
+    entry = opt + 112 + 4 * 8  # PE32+ data directory 4 of 8-byte entries
+    return any(img[entry:entry + 8])
+
+
 def crc(img):
     return zlib.crc32(bytes(img[:-4])) ^ 0xFFFFFFFF
 
@@ -130,8 +140,9 @@ def read_certs(pem):
 def insert(path, pem):
     img = bytearray(Path(path).read_bytes())
     a, n = payload(img)
-    if crc(img) != struct.unpack_from("<I", img, len(img) - 4)[0]:
-        die(f"{path}: bad bzImage CRC (already signed?)")
+    if signed(img):
+        die(f"{path}: already signed")
+    has_crc = crc(img) == struct.unpack_from("<I", img, len(img) - 4)[0]  # none since Linux 6.15
     p = bytes(img[a:a + n])
     out_len = struct.unpack_from("<I", p, n - 4)[0]
     flen = frame_size(p)
@@ -162,7 +173,8 @@ def insert(path, pem):
     if frame_size(p2) != len(frame) or zstd(("-d",), frame) != new:
         die("verification failed: the payload doesn't decompress to the expected one")
     img[a:a + n] = p2
-    struct.pack_into("<I", img, len(img) - 4, crc(img))
+    if has_crc:
+        struct.pack_into("<I", img, len(img) - 4, crc(img))
     tmp = path + ".tmp"
     with open(tmp, "wb") as f:
         f.write(img)

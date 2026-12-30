@@ -128,12 +128,16 @@ class Slot(unittest.TestCase):
             write(v, self.img)
             self.assertDies("aren't inserted", kcs.check, v, self.pem)
         self.assertDies("no unfilled cert space", self.insert, after)
+        # Without the CRC, as since Linux 6.15, the image's last bytes stay
+        self.assertEqual(self.insert(self.img[:-4]), after[:-4])
 
     def test_insert_rejects(self):
         t = self.tmp.name
-        corrupt = bytearray(self.img)
-        corrupt[1100] ^= 1
-        self.assertDies("bad bzImage CRC", self.insert, bytes(corrupt))
+        signed = bytearray(self.img)
+        struct.pack_into("<I", signed, 0x3C, 0x40)
+        signed[0x40:0x44] = b"PE\0\0"
+        struct.pack_into("<II", signed, 0x40 + 24 + 112 + 32, len(signed), 1712)
+        self.assertDies("already signed", self.insert, bytes(signed))
         for name, text, msg in (
                 ("key.pem", read(self.pem, "r") + read(os.path.join(t, "one.key"), "r"), "other than CERTIFICATE"),
                 ("bad.pem", "-----BEGIN CERTIFICATE-----\nMAAA\n-----END CERTIFICATE-----\n", "can't load"),
