@@ -1,0 +1,34 @@
+From: Antonio Hui <antonio@nexthop.ai>
+Subject: certs: fill the extra certificate space with a header and incompressible bytes
+
+With zeros, the compressed kernel has no room for a certificate inserted after the build: the
+recompressed payload grows past its linked length. Pseudo-random bytes don't compress, so a payload
+recompressed with the same zstd settings after the certificate (and zeros) replaced them is never
+bigger. The header, which the inserted certificate also overwrites, lets a tool find the space and
+its counters in the decompressed payload without System.map: magic, size, then the offsets of
+system_extra_cert_used and system_certificate_list_size from system_extra_cert.
+
+Signed-off-by: Antonio Hui <antonio@nexthop.ai>
+---
+--- a/certs/system_certificates.S
++++ b/certs/system_certificates.S
+@@ -18,7 +18,18 @@ __cert_list_end:
+ 	.globl system_extra_cert
+ 	.size system_extra_cert, CONFIG_SYSTEM_EXTRA_CERTIFICATE_SIZE
+ system_extra_cert:
+-	.fill CONFIG_SYSTEM_EXTRA_CERTIFICATE_SIZE, 1, 0
++	.ascii "KCERTSLT"
++	.long CONFIG_SYSTEM_EXTRA_CERTIFICATE_SIZE
++	.long system_extra_cert_used - system_extra_cert
++	.long system_certificate_list_size - system_extra_cert
++	/* xorshift32 from a fixed seed: the same bytes in every build */
++	.set .Lfill, 0x2545F491
++	.rept CONFIG_SYSTEM_EXTRA_CERTIFICATE_SIZE - 20
++	.set .Lfill, (.Lfill ^ (.Lfill << 13)) & 0xffffffff
++	.set .Lfill, (.Lfill ^ (.Lfill >> 17)) & 0xffffffff
++	.set .Lfill, (.Lfill ^ (.Lfill << 5)) & 0xffffffff
++	.byte .Lfill & 0xff
++	.endr
+ 
+ 	.align 4
+ 	.globl system_extra_cert_used

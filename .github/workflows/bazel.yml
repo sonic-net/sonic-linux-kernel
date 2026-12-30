@@ -24,6 +24,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - run: python3 -m unittest discover -s tools/bazel -p '*_test.py'
+      - run: python3 scripts/test_kernel_cert_slot.py
       - run: python3 -m compileall -q tools/bazel
 
   source-and-cache:

@@ -82,6 +82,14 @@ jobs:
     displayName: "Compile sonic kernel"
   - script: |
       set -e
+      dpkg-deb -x $(System.DefaultWorkingDirectory)/${{ parameters.linux_deb_pattern }} $(Agent.TempDirectory)/sb
+      cp $(Agent.TempDirectory)/sb/boot/vmlinuz-* $(Agent.TempDirectory)/vmlinuz
+      python3 scripts/kernel-cert-slot.py insert $(Agent.TempDirectory)/vmlinuz build_trusted_key.pem
+      python3 scripts/kernel-cert-slot.py check $(Agent.TempDirectory)/vmlinuz build_trusted_key.pem
+    displayName: "Insert a cert into the secure boot kernel"
+    condition: ${{ eq(parameters.secure_boot, true) }}
+  - script: |
+      set -e
       dpkg-deb -x $(Agent.TempDirectory)/${{ parameters.old_linux_deb_pattern }} $(Agent.TempDirectory)/old
       dpkg-deb -x $(System.DefaultWorkingDirectory)/${{ parameters.linux_deb_pattern }} $(Agent.TempDirectory)/new
       pip3 install tabulate
