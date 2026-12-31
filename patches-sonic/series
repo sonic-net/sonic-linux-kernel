@@ -252,6 +252,9 @@ driver-tty-serial-8250-add-support-for-fintek-F81214E.patch # Linux upstream pen
 0016-i2c-xiic-skip-input-clock-setup-on-non-OF-systems.patch
 0017-dt-bindings-trivial-devices-Add-Delta-Q54SN120A1-and-Q54SW120A7.patch
 0018-hwmon-pmbus-Add-Delta-Q54SN120A1-Q54SW120A7-chip.patch
+0019-hwmon-pmbus_core-Support-relative-encoding-of-vout-related-commands.patch
+0020-hwmon-pmbus-fs1412-Add-TDK-FS1412-and-FS1525-driver.patch
+0021-hwmon-fs1603-Add-driver-for-TDK-FS160x-and-FS1006-uPOL-converters.patch
 
 # 
 0001-PCI-AER-Simplify-pci_print_aer.patch
